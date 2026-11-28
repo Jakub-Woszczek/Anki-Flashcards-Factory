@@ -3,6 +3,7 @@ import { ApiError, api } from './api'
 import { OfflineDownloads } from './OfflineDownloads'
 import { NodeHealth } from './NodeHealth'
 import { TranslationEditor } from './TranslationEditor'
+import { ImagePicker } from './ImagePicker'
 import type {
   Draft,
   DeckContext,
@@ -44,7 +45,7 @@ function saveNotice(result: SaveResult, session?: Session, removalOnly = false) 
   const movement = session && !result.cleanupPending
     ? `${removalOnly ? 'Queue entry removed. ' : ''}${session.current ? 'Continued to the next word.' : 'The source queue is now empty.'}`
     : ''
-  return [outcome, audio, result.flagWarning ? `Flag was not changed: ${result.flagWarning}` : '', result.syncWarning ? `Anki sync is pending: ${result.syncWarning}` : '', result.cleanupWarning, movement].filter(Boolean).join(' ')
+  return [outcome, audio, result.imageWarning, result.flagWarning ? `Flag was not changed: ${result.flagWarning}` : '', result.syncWarning ? `Anki sync is pending: ${result.syncWarning}` : '', result.cleanupWarning, movement].filter(Boolean).join(' ')
 }
 
 function formatDate(value?: string | null) {
@@ -615,6 +616,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
   const [overrideModels, setOverrideModels] = useState<string[]>([])
   const [overrideSchema, setOverrideSchema] = useState<ModelSchema | null>(null)
   const [customCardOpen, setCustomCardOpen] = useState(false)
+  const [imageBusy, setImageBusy] = useState(false)
   const draftTimer = useRef<ReturnType<typeof window.setTimeout> | undefined>(undefined)
   const sourceEntry = useRef<string | undefined>(undefined)
 
@@ -754,6 +756,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
     setGeminiText('')
     setGeminiMode(null)
     setCustomCardOpen(false)
+    setImageBusy(false)
     setPendingRemoval(nextSession.pendingRemoval ?? null)
     if (nextSession.pendingRemoval) return
     setRemoveTags(nextSession.mode === 'review' && nextSession.filter.kind === 'tag' && nextSession.filter.value === 'TO_EDIT' ? ['TO_EDIT'] : [])
@@ -782,7 +785,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         })
         if (nextSession.draft.existingNoteId) await loadExistingNote(false)
         if (!nextSession.draft.resolvedWord || !nextSession.draft.groups?.length) await lookupCurrent(nextSession.draft.lookupQuery ?? nextSession.draft.sourceWord ?? nextSession.draft.word)
-        else if (!nextSession.draft.matchingHeadwords) await lookupCurrent(undefined, undefined, true)
+        else if (!nextSession.draft.matchingHeadwords || nextSession.draft.dikiImages == null) await lookupCurrent(undefined, undefined, true)
       } else {
         await lookupCurrent()
       }
@@ -856,6 +859,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         groups: result.groups,
         tags: result.draft?.tags ?? (session?.mode === 'review' ? draft?.tags ?? existing?.tags ?? [] : []),
         existingNoteId: result.existingNoteId,
+        dikiImages: result.dikiImages,
       }
       setDraft(nextDraft)
       setExisting(null)
@@ -975,12 +979,35 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
 
   function effectiveConfig(): WorkspaceConfig {
     const override = draft?.targetOverride
-    if (!override?.deckName && !override?.modelName) return config
-    return {
+    const target = !override?.deckName && !override?.modelName ? config : {
       deckName: override.deckName || config.deckName,
       modelName: override.modelName || config.modelName,
       fieldMapping: override.fieldMapping || config.fieldMapping,
     }
+    return draft?.selectedImage ? {
+      ...target, modelName: 'Basic [reverse+audio+image]',
+      fieldMapping: { englishField: 'en_word', translationField: 'pl_translation', audioField: 'audio_en', imageField: 'image' },
+    } : target
+  }
+
+  async function flushImageDraft() {
+    if (!draft?.entryId) throw new Error('Load the current word first.')
+    if (draftTimer.current) window.clearTimeout(draftTimer.current)
+    await persistDraft(draft, false)
+  }
+
+  async function selectImage(candidateId: string | null) {
+    const entryId = draft?.entryId
+    if (!entryId) return
+    setImageBusy(true)
+    try {
+      await flushImageDraft()
+      const response = await api.post<{ selectedImage: Draft['selectedImage'] }>(`/backend/sessions/${sessionId}/current/images/select`, { entryId, candidateId })
+      if (entryId !== sourceEntry.current) return
+      setDraft((current) => current?.entryId === entryId ? { ...current, selectedImage: response.selectedImage } : current)
+      setSession((current) => current ? { ...current, draft: { ...current.draft, selectedImage: response.selectedImage } } : current)
+      await requestPreview(false)
+    } finally { if (entryId === sourceEntry.current) setImageBusy(false) }
   }
 
   function effectiveConfigurationReady() {
@@ -1337,6 +1364,13 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
                 }} />
               </section>
 
+              {!isReview && !isDuplicate && draft?.resolvedWord && draft.entryId && sessionId ? <ImagePicker
+                key={`${draft.entryId}:${draft.resolvedWord}:${JSON.stringify(draft.dikiImages)}`}
+                sessionId={sessionId} entryId={draft.entryId} word={draft.resolvedWord}
+                selected={draft.selectedImage} disabled={saving || imageBusy}
+                beforeSearch={flushImageDraft} onSelect={selectImage}
+              /> : null}
+
               <section className="panel tags-panel">
                 <p className="eyebrow">Tags and completion</p>
                 <div className="factory-tags">{FACTORY_TAGS.map((tag) => <button className={`tag-chip ${draft?.tags?.includes(tag) ? 'tag-chip--active' : ''}`} type="button" key={tag} onClick={() => toggleFactoryTag(tag)}>{tag}</button>)}</div>
@@ -1349,14 +1383,14 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
             <aside className="preview-column">
               <section className="panel preview-panel">
                 <div className="panel__heading"><div><p className="eyebrow">SERVER PREVIEW</p><h2>Card payload</h2></div><button className="button button--secondary" type="button" disabled={previewing || !draft || !cardReady} onClick={() => void requestPreview()}>{previewing ? 'Building...' : 'Refresh preview'}</button></div>
-                {preview ? <><div className="preview-target-row"><div className="preview-target"><span>{preview.target.isOverride ? 'One-card target' : 'Batch target'}: <b>{preview.target.deckName}</b> / {preview.target.modelName}</span></div>{!isDuplicate && session.mode === 'add' ? <button className="button button--secondary preview-target__override" type="button" onClick={() => void openOverride()}>Override destination</button> : null}</div><div className="card-preview"><span className="card-preview__label">{preview.word}</span><div className="card-preview__translation" dangerouslySetInnerHTML={{ __html: preview.translationHtml || '<span class="empty-preview">No selected translation</span>' }} /><div className="card-preview__footer"><span>{preview.audioFile}</span><span>{preview.tags.length ? preview.tags.join(', ') : 'No tags'}</span></div></div><div className="field-payload">{Object.entries(preview.fields).map(([field, value]) => <div key={field}><span>{field}</span><code>{value || '(empty)'}</code></div>)}</div></> : <EmptyState title="Preview waits for configuration" text="Select a deck, model, and field mapping. The preview is generated by the backend, not recreated in the browser." />}
+                {preview ? <><div className="preview-target-row"><div className="preview-target"><span>{preview.target.isOverride ? 'One-card target' : 'Batch target'}: <b>{preview.target.deckName}</b> / {preview.target.modelName}</span></div>{!isDuplicate && session.mode === 'add' ? <button className="button button--secondary preview-target__override" type="button" onClick={() => void openOverride()}>Override destination</button> : null}</div><div className="card-preview"><span className="card-preview__label">{preview.word}</span>{preview.selectedImage?.previewUrl ? <img className="card-preview__image" src={preview.selectedImage.previewUrl} alt="Selected picture in card preview" /> : null}<div className="card-preview__translation" dangerouslySetInnerHTML={{ __html: preview.translationHtml || '<span class="empty-preview">No selected translation</span>' }} /><div className="card-preview__footer"><span>{preview.audioFile}</span><span>{preview.tags.length ? preview.tags.join(', ') : 'No tags'}</span></div></div><div className="field-payload">{Object.entries(preview.fields).map(([field, value]) => <div key={field}><span>{field}</span><code>{value || '(empty)'}</code></div>)}</div></> : <EmptyState title="Preview waits for configuration" text="Select a deck, model, and field mapping. The preview is generated by the backend, not recreated in the browser." />}
               </section>
 
               {existing ? <section className="panel duplicate-panel"><div className="panel__heading"><div><p className="eyebrow">EXISTING ANKI NOTE #{existing.noteId}</p><h2>Update in place</h2></div><span className="duplicate-badge">Scheduling safe</span></div>{existing.modelName !== cardTarget.modelName ? <div className="inline-error">This note uses <b>{existing.modelName}</b>. Select that model to update; note-type changes are intentionally blocked.</div> : null}<p className="muted">The English field stays locked. Changed fields will be updated on this existing note instead of creating a replacement.</p><div className="diff-list">{existing.fieldDiff?.length ? existing.fieldDiff.map((difference) => <div className={`diff-row ${difference.changed ? 'diff-row--changed' : ''}`} key={difference.field}><strong>{difference.field}</strong><div><span>Current</span><div className="diff-html" dangerouslySetInnerHTML={{ __html: difference.existing || '<i>(empty)</i>' }} /></div><div><span>Proposed</span><div className="diff-html" dangerouslySetInnerHTML={{ __html: difference.proposed || '<i>(empty)</i>' }} /></div></div>) : Object.entries(existing.fields).map(([field, value]) => <div className="diff-row" key={field}><strong>{field}</strong><div className="diff-html" dangerouslySetInnerHTML={{ __html: value || '<i>(empty)</i>' }} /></div>)}</div></section> : null}
 
               {!isDuplicate && session.mode === 'add' ? <section className="card-target-override"><div><p className="eyebrow">ONE CARD ONLY</p><h3>Override destination</h3><p>Use another deck or note type for this card without changing the queue target.</p></div><div className="override-actions"><button className="button button--secondary" type="button" onClick={() => overrideOpen ? setOverrideOpen(false) : void openOverride()}>{overrideOpen ? 'Hide override' : draft?.targetOverride ? 'Edit override' : 'Override this card'}</button>{draft?.targetOverride ? <button className="text-button" type="button" onClick={clearOverride}>Use batch target</button> : null}</div>{overrideOpen ? <div className="override-form"><label className="field-label">Deck for this card</label><select className="select-input" value={draft?.targetOverride?.deckName ?? ''} onChange={(event) => void chooseOverrideDeck(event.target.value)}><option value="">Choose a deck</option>{decks.map((deck) => <option key={deck} value={deck}>{deck}</option>)}</select><label className="field-label">Note type for this card</label><select className="select-input" value={draft?.targetOverride?.modelName ?? ''} onChange={(event) => void chooseOverrideModel(event.target.value)}><option value="">Choose a note type</option>{[...overrideModels, ...models.filter((model) => !overrideModels.includes(model))].map((model) => <option key={model} value={model}>{model}{overrideModels.includes(model) ? ' (in deck)' : ''}</option>)}</select>{overrideSchema ? <div className="override-mapping"><label className="mapping-row">English word<select value={draft?.targetOverride?.fieldMapping?.englishField ?? ''} onChange={(event) => changeOverrideMapping({ englishField: event.target.value })}><option value="">Select field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Polish translation<select value={draft?.targetOverride?.fieldMapping?.translationField ?? ''} onChange={(event) => changeOverrideMapping({ translationField: event.target.value })}><option value="">Select field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Audio <span>optional</span><select value={draft?.targetOverride?.fieldMapping?.audioField ?? ''} onChange={(event) => changeOverrideMapping({ audioField: event.target.value })}><option value="">No audio field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label></div> : null}</div> : null}</section> : null}
 
-              <section className="commit-panel">{notice ? <p className="commit-panel__notice">{notice}</p> : null}<button className="button button--primary button--commit" type="button" disabled={saving || !draft || !cardReady || !effectiveConfigurationReady() || (isDuplicate && !existing)} onClick={() => void commitCurrent()}>{saving ? 'Saving...' : isDuplicate ? 'Update and continue' : 'Create and continue'}</button><div className="commit-secondary-actions"><button className="text-button text-button--danger" type="button" disabled={saving} onClick={() => void discardCurrent()}>{isReview ? 'Next review item' : 'Discard from queue'}</button>{session.mode === 'add' ? <button className="text-button" type="button" disabled={saving} onClick={() => setCustomCardOpen(true)}>Create custom card</button> : null}</div></section>
+              <section className="commit-panel">{notice ? <p className="commit-panel__notice">{notice}</p> : null}<button className="button button--primary button--commit" type="button" disabled={saving || imageBusy || !draft || !cardReady || !effectiveConfigurationReady() || (isDuplicate && !existing)} onClick={() => void commitCurrent()}>{saving ? 'Saving...' : isDuplicate ? 'Update and continue' : 'Create and continue'}</button><div className="commit-secondary-actions"><button className="text-button text-button--danger" type="button" disabled={saving || imageBusy} onClick={() => void discardCurrent()}>{isReview ? 'Next review item' : 'Discard from queue'}</button>{session.mode === 'add' ? <button className="text-button" type="button" disabled={saving || imageBusy} onClick={() => setCustomCardOpen(true)}>Create custom card</button> : null}</div></section>
             </aside>
           </div>
           {overrideOpen && !isDuplicate && session.mode === 'add' ? <div className="override-destination-backdrop" role="dialog" aria-modal="true" aria-label="Override destination"><section className="override-destination-dialog"><div className="panel__heading"><div><p className="eyebrow">ONE CARD ONLY</p><h2>Override destination</h2><p>Choose another deck or note type for this card. The queue target will not change.</p></div><button className="tiny-button" type="button" onClick={() => setOverrideOpen(false)}>Close</button></div><label className="field-label">Deck for this card</label><select className="select-input" value={draft?.targetOverride?.deckName ?? ''} onChange={(event) => void chooseOverrideDeck(event.target.value)}><option value="">Choose a deck</option>{decks.map((deck) => <option key={deck} value={deck}>{deck}</option>)}</select><label className="field-label">Note type for this card</label><select className="select-input" value={draft?.targetOverride?.modelName ?? ''} onChange={(event) => void chooseOverrideModel(event.target.value)}><option value="">Choose a note type</option>{[...overrideModels, ...models.filter((model) => !overrideModels.includes(model))].map((model) => <option key={model} value={model}>{model}{overrideModels.includes(model) ? ' (in deck)' : ''}</option>)}</select>{overrideSchema ? <div className="override-mapping"><label className="mapping-row">English word<select value={draft?.targetOverride?.fieldMapping?.englishField ?? ''} onChange={(event) => changeOverrideMapping({ englishField: event.target.value })}><option value="">Select field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Polish translation<select value={draft?.targetOverride?.fieldMapping?.translationField ?? ''} onChange={(event) => changeOverrideMapping({ translationField: event.target.value })}><option value="">Select field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Audio <span>optional</span><select value={draft?.targetOverride?.fieldMapping?.audioField ?? ''} onChange={(event) => changeOverrideMapping({ audioField: event.target.value })}><option value="">No audio field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label></div> : null}<div className="override-destination-actions">{draft?.targetOverride ? <button className="button button--secondary" type="button" onClick={clearOverride}>Use batch target</button> : null}<button className="button button--primary" type="button" onClick={() => setOverrideOpen(false)}>Done</button></div></section></div> : null}

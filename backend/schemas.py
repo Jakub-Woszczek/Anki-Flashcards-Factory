@@ -23,6 +23,19 @@ class LookupRequest(SourceEntryRequest):
     preserveDraft: bool = False
 
 
+class ImageCandidatesRequest(SourceEntryRequest):
+    retry: bool = False
+
+
+class ImageSearchRequest(SourceEntryRequest):
+    provider: Literal["unsplash", "pixabay"]
+    queryId: str | None = None
+
+
+class ImageSelectRequest(SourceEntryRequest):
+    candidateId: str | None = None
+
+
 class CommitRequest(SourceEntryRequest):
     action: Literal["create", "update"]
     removeTags: list[str] = Field(default_factory=list)

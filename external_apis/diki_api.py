@@ -4,6 +4,7 @@ from typing import TypedDict, cast
 from bs4 import BeautifulSoup, Tag
 
 from external_apis.diki_entries import MatchingHeadword, select_entries
+from external_apis.diki_images import entry_images
 from external_apis.diki_page import DikiPage, english_entries, headwords, inspect_page
 from external_apis.diki_resources import DikiResources, ResourceError
 
@@ -28,6 +29,7 @@ class DikiLookup:
     entry_choices: list[str] = field(default_factory=list)
     related_entries: list[str] = field(default_factory=list)
     matching_headwords: list[MatchingHeadword] = field(default_factory=list)
+    images: list[str] = field(default_factory=list)
 
     @property
     def translations(self) -> list[list[str]]:
@@ -47,6 +49,7 @@ def resolve_lookup(html: str, phrase: str) -> DikiLookup:
         list(page.entry_choices) if selection.word is None and page.kind == "entries" else [],
         list(page.related_entries) if page.kind == "related" else [],
         selection.matching_headwords,
+        entry_images(selection.entries),
     )
 
 

@@ -87,23 +87,23 @@ building blocks, not a complete authoring/storage design. Do not infer sentence
 selection, generation, automatic insertion, migration, or field contracts yet.
 See [current example purpose](contracts/diki.md#example-sentences).
 
-## Substantial feature to discuss later: image-note workflow
+## Deferred follow-up: existing-note image workflow
 
 Source: owner's explanation of default note types and candidate marking in
 interview batch 7.
 
-The owner has ideas for two related capabilities:
+Optional image-type creation during main word processing was separately scoped
+and implemented after the 2026-11-28 image-source research. See
+[new-note image authoring](features/image-authoring.md).
 
-- Migrating existing notes to an image-based note type.
-- Creating image-type notes during the main word-processing workflow.
+The remaining future capability is adding images to or migrating existing notes.
 
 Current building blocks exist: the image note type/template and the `IMAGE`
 candidate tag. The owner started evaluating candidates only partway through the
 collection's history. An untagged note has not necessarily been evaluated.
 
-Status: **deferred for its own feature discussion**. Do not drill into migration,
-image sourcing, generation, or authoring choices during the current core-workflow
-interview. Do not infer an automatic-conversion design from the candidate tag.
+Status: existing-note image enrichment/migration is **deferred for its own feature
+discussion**. Do not infer an automatic-conversion design from the candidate tag.
 
 See [default note workflow and image candidates](contracts/anki.md#default-note-workflow-and-image-candidates).
 

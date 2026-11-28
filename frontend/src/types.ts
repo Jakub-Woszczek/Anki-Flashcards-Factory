@@ -6,6 +6,8 @@ export type Translation = {
 }
 
 export type Draft = {
+  dikiImages?: string[]
+  selectedImage?: ImageCandidate | null
   matchingHeadwords?: { word: string; caseSensitive: boolean }[]
   lookupQuery?: string
   entryId?: string
@@ -21,6 +23,7 @@ export type Draft = {
 }
 
 export type FieldMapping = {
+  imageField?: string
   englishField?: string
   translationField?: string
   audioField?: string
@@ -72,6 +75,7 @@ export type Session = {
 }
 
 export type SaveResult = {
+  imageWarning?: string
   action: string
   noteId: number
   saveId: string
@@ -102,6 +106,7 @@ export type Status = {
 }
 
 export type LookupResult = {
+  dikiImages?: string[]
   matchingHeadwords?: { word: string; caseSensitive: boolean }[]
   draft?: Draft | null
   lookupQuery?: string
@@ -120,6 +125,7 @@ export type LookupResult = {
 }
 
 export type Preview = {
+  selectedImage?: ImageCandidate | null
   word: string
   translationHtml: string
   selectedGroups: string[][]
@@ -162,4 +168,26 @@ export type ModelSchema = {
   fields: string[]
   templates: Record<string, unknown>
   styling: Record<string, unknown>
+}
+
+export type ImageCandidate = {
+  id: string
+  provider: 'diki' | 'unsplash' | 'pixabay'
+  title: string
+  sourceUrl: string
+  creator: string
+  creatorUrl?: string
+  previewUrl?: string | null
+  state: 'pending' | 'loading' | 'available' | 'ready' | 'error'
+  error?: string | null
+  assetId?: string
+  width?: number
+  height?: number
+}
+
+export type ImageSearchResult = {
+  provider: 'unsplash' | 'pixabay'
+  query: string
+  candidates: ImageCandidate[]
+  cached: boolean
 }

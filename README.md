@@ -17,6 +17,12 @@ Zrealizowane zmiany: [Feature map](docs/features.md).
 
 Gemini jest opcjonalny.
 
+Obrazki sa opcjonalne podczas dodawania nowych slow: automatyczne obrazki Diki,
+wyszukiwanie Unsplash/Pixabay oraz pomoc lokalnego Ollama `llama3.1:8b` na zadanie.
+Wyszukiwarki wymagaja odpowiednio `UNSPLASH_ACCESS_KEY` i `PIXABAY_API_KEY` w `.env`.
+Wybrany obrazek jest zapisywany dopiero razem z notatka, w granicach 800 × 800 px.
+Szczegoly: [Optional image authoring](docs/features/image-authoring.md).
+
 ## Instalacja
 
 ```bash

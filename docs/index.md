@@ -28,6 +28,8 @@ distinguish confirmed requirements, current behavior, open decisions, and gaps.
 - [Diki result recognition and lookup choices](features/diki-results.md)
 - [Separate code/data storage and migration](features/data-storage.md)
 - [LLM assistance](features/llm-assistance.md)
+- [Experimental image-search benchmark](features/image-search-benchmark.md)
+- [Optional images during new-word processing](features/image-authoring.md)
 - [Maintenance, retired workflows, and quality tooling](features/maintenance-and-tooling.md)
 
 ## Decisions and future work

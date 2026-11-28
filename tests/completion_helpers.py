@@ -29,7 +29,7 @@ class ReadBackAnki:
     note_id = 99
     call: tuple[Any, ...]
 
-    def invoke(self, action, **_params):
+    def invoke(self, action, **_params) -> Any:
         assert action == "getActiveProfile"
         return "Test profile"
 

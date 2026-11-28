@@ -1,6 +1,6 @@
 # Feature map and specification coverage
 
-Last updated: 2026-11-25.
+Last updated: 2026-11-28.
 
 This is a living capability inventory. "Present" means observed in code or live
 Anki where noted, not that every path meets its intended contract or was freshly
@@ -24,7 +24,9 @@ tested. Specification status and implementation status are separate.
 | Separate code/data storage | Keep mutable vocabulary, resources, and recovery data out of code commits | Implemented: one required `ANKI_FACTORY_DATA_DIR`; durable data including HTML/MP3 and SQLite is versioned separately. [Layout and migration](features/data-storage.md) |
 | Pronunciation audio | Obtain relevant-word audio; either dialect acceptable | Present. British-first is historical fallback, not a hard preference. [Diki contract](contracts/diki.md#pronunciation-audio) |
 | Field-contract audit | Incrementally establish predictable stored content for future refinement | Present; only `en_word` syntax currently defined/audited. [Field contracts](../note-data-contracts.md) |
-| Image candidate marking | Mark words that might later suit image cards | Present as `IMAGE`; partial evaluation coverage. Full authoring/migration is deferred |
+| Image candidate marking | Mark words that might later suit image cards | Present as `IMAGE`; partial evaluation coverage. Optional new-note authoring is implemented; existing-note migration is deferred |
+| Experimental image search | Compare real image-note vocabulary across image providers and query strategies | Read-only unseen-note sampling; Unsplash/Pixabay with five results per search; direct versus local-Llama queries; shared quota guards, cached Markdown, and one-note-per-page Typst PDF grid. Historical four-provider run retained. [Experiment](features/image-search-benchmark.md) |
+| Optional new-note images | Choose one useful picture while processing a new word, or continue without an image | Implemented: automatic direct Diki pictures, five direct results each from Unsplash/Pixabay, optional local-Llama results, 800 × 800 bounds, draft selection, and verified Anki media saving. [Feature](features/image-authoring.md) |
 | Per-word draft recovery | Convenience when leaving before completing one word | Present but rarely useful; redoing selections is acceptable. Optional simplification `Q-002` |
 | Older raw/prepared-file preprocessing | Formerly prepare whole Diki-compatible English lists before note creation | Retired 2026-11-19 (`L-001`): code, CLI option, tests, and vocabulary directories removed. Per-word browser/CLI resolution remains |
 | Maintenance and quality tooling | Retire obsolete paths and keep local checks repeatable and offline | Completed legacy cleanup (`L-001`/`T-001`), guarded runner (`T-002`), repository hygiene, hooks, and macOS CI. [Details](features/maintenance-and-tooling.md) |
@@ -44,6 +46,9 @@ Contracts and ADRs retain ownership of detailed rules and decisions.
 
 | Completed | Change | Documentation |
 | --- | --- | --- |
+| 2026-11-28 | Integrated optional new-word images, direct Diki discovery, provider picker, local query help, phone-size normalization, and verified image-note saving | [Optional image authoring](features/image-authoring.md) |
+| 2026-11-28 | Benchmarked ten unseen words on Unsplash/Pixabay with five images, genuine local-Llama queries, shared quota guards, and a matching PDF grid | [Local-Llama image benchmark](features/image-search-benchmark.md#two-provider-local-llama-run--2026-11-28) |
+| 2026-11-27 | Added experimental read-only Anki image-note sampling and a four-provider visual Markdown benchmark; executed 10 notes with direct and meaning-aware queries | [Image-search experiment](features/image-search-benchmark.md) |
 | 2026-11-25 | Added ready HTML totals/category counts and separate audio-only counts to remote status, with local backfill of existing jobs | [Ready HTML categories](features/remote-downloads.md#ready-html-categories--2026-11-25) |
 | 2026-11-24 | Raised the remote worker's daily Diki HTTP-attempt default from 100 to 400 | [Daily request limit](features/remote-downloads.md#daily-request-limit--2026-11-24) |
 | 2026-11-24 | Added real per-stage loading bars and processed/remaining counts; moved pending-list coverage out of the HTTP request into a coalesced background scan | [Loading progress](features/offline-cache.md#loading-progress) |

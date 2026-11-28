@@ -9,6 +9,7 @@ from collections import Counter
 from functools import wraps
 from typing import TYPE_CHECKING, Any
 
+from backend.image_workflow import ImageWorkflow
 from backend.note_index import NotesDatabase
 from backend.storage import SessionStore, SourceChanged
 from backend.word_completion import VerificationError, WordCompletion
@@ -50,7 +51,7 @@ def source_action(method):
     return guarded
 
 
-class FactoryService:
+class FactoryService(ImageWorkflow):
     def __init__(self):
         self.sessions = SessionStore()
         self.notes = NotesDatabase()
@@ -63,6 +64,8 @@ class FactoryService:
         self._last_sync_at: float | None = None
         self._sync_error: str | None = None
         self.remote_preparation: RemotePreparation | None = None
+        self.images = None
+        self._image_lock = threading.Lock()
 
     def _ensure_sync_state(self):
         # Some focused tests construct the service without __init__.
@@ -325,7 +328,10 @@ class FactoryService:
             else self._translation_groups(result.translations),
             "tags": previous.get("tags", []) if preserve_draft else [],
             "existingNoteId": existing_note_id,
+            "dikiImages": getattr(result, "images", []),
         }
+        if existing_note_id:
+            draft["selectedImage"] = None
         self.sessions.replace_current_draft(session_id, draft, current["id"])
         return {
             "entryId": current["id"],
@@ -339,6 +345,7 @@ class FactoryService:
             **self._lookup_classification(result, query),
             "existingNoteId": existing_note_id,
             "draft": draft if preserve_draft else None,
+            "dikiImages": draft["dikiImages"],
         }
 
     @staticmethod
@@ -365,6 +372,9 @@ class FactoryService:
             "sourceWord": session["current"]["word"],
         }
         previous = session.get("draft") or {}
+        # Selection/discovery is server-owned; stale autosaves cannot replace or forge it.
+        for key in ("selectedImage", "dikiImages"):
+            draft[key] = previous.get(key)
         if previous.get("resolvedWord"):
             for key in (
                 "word",
@@ -383,7 +393,7 @@ class FactoryService:
         if not isinstance(override, dict):
             override = {}
         override_mapping = override.get("fieldMapping")
-        return {
+        target = {
             "deckName": override.get("deckName") or session["deckName"],
             "modelName": override.get("modelName") or session["modelName"],
             "fieldMapping": override_mapping
@@ -391,6 +401,13 @@ class FactoryService:
             else session["fieldMapping"],
             "isOverride": bool(override.get("deckName") or override.get("modelName")),
         }
+        if draft.get("selectedImage"):
+            from external_apis.image_resources import IMAGE_MAPPING, IMAGE_MODEL
+
+            if draft.get("existingNoteId") or session.get("mode") == "review":
+                raise ServiceError("Image-note conversion is only available for new notes", 409)
+            target.update(modelName=IMAGE_MODEL, fieldMapping=dict(IMAGE_MAPPING), isOverride=True)
+        return target
 
     def _field_payload(
         self,
@@ -417,6 +434,8 @@ class FactoryService:
             )
         if audio_field:
             fields[audio_field] = f"[sound:{self._audio_filename(word)}]" if include_audio else ""
+        if draft.get("selectedImage"):
+            fields["image"] = self.image_resources().media_html(draft["selectedImage"], word)
         return fields, translation_html, selected_groups
 
     def _validate_schema(self, target: dict[str, Any], fields: dict[str, str]):
@@ -452,6 +471,11 @@ class FactoryService:
             "tags": draft.get("tags", []),
             "audioFile": self._audio_filename(self._draft_word(draft, session["current"])),
             "target": target,
+            "selectedImage": self.image_resources().selected(
+                draft["selectedImage"], self._draft_word(draft, session["current"])
+            )
+            if draft.get("selectedImage")
+            else None,
         }
 
     def _lock_preview_english(self, fields, target, note_id):
@@ -551,6 +575,7 @@ class FactoryService:
         source_entry: dict[str, Any] | None = None,
         case_sensitive: bool = False,
         matching_headwords: list[MatchingHeadword] | None = None,
+        image_selection: dict | None = None,
     ) -> dict[str, Any]:
         english_field = target["fieldMapping"].get("englishField")
         if (
@@ -570,13 +595,27 @@ class FactoryService:
         if matching_headwords:
             intent["matchingHeadwords"] = matching_headwords
             intent["existingNoteId"] = existing_note_id
+        if image_selection:
+            intent["imageSelection"] = {key: image_selection[key] for key in ("id", "assetId")}
         if source_entry is not None:
             intent["sourceEntry"] = source_entry
         try:
             with self.completions.lock():
                 self._validate_source_entry(source_entry)
                 profile = self.completions.profile(self.anki)
-                save, resumed = self.completions.prepare(profile, word, intent, action)
+                save, resumed = self.completions.prepare(
+                    profile,
+                    word,
+                    intent,
+                    action,
+                    expected={"mediaPreparing": True} if image_selection else None,
+                )
+                if (
+                    resumed
+                    and not save["note_id"]
+                    and json.loads(save["expected_json"]).get("mediaPreparing")
+                ):
+                    resumed = False
                 if resumed:
                     self.completions.recover(self.anki, save)
                     saved = self.completions.get(save["id"])
@@ -591,6 +630,8 @@ class FactoryService:
                         "resumed": True,
                     }
                     result.update(self.completions.finish(self.anki, save["id"]))
+                    if image_selection:
+                        result.update(self.image_usage_result(image_selection, save["id"]))
                     self.notes.load_db()
                     result.update(self._sync_after_mutation())
                     return result
@@ -608,6 +649,7 @@ class FactoryService:
                     source_entry,
                     case_sensitive,
                     matching_headwords,
+                    image_selection,
                 )
         except (VerificationError, OSError, sqlite3.Error) as error:
             raise ServiceError(f"Save not confirmed; word retained. {error}", 503) from error
@@ -645,7 +687,36 @@ class FactoryService:
         source_entry,
         case_sensitive=False,
         matching_headwords=None,
+        image_selection=None,
     ):
+        image_media = None
+        if image_selection:
+            expected_profile = self.completions.get(save_id)["profile"]
+            if self.completions.profile(self.anki) != expected_profile:
+                raise VerificationError("Anki profile changed before image storage")
+            resources = self.image_resources()
+            filename, content = resources.media(image_selection, word)
+            stored = self.anki.store_media_file(filename, content)
+            if (
+                not isinstance(stored, str)
+                or not stored
+                or "/" in stored
+                or "\\" in stored
+                or self.anki.last_error
+            ):
+                raise ServiceError(
+                    self.anki.last_error
+                    or "Anki could not store the selected image; retry or remove it",
+                    503,
+                )
+            if self.completions.profile(self.anki) != expected_profile:
+                raise VerificationError("Anki profile changed during image storage")
+            fields["image"] = resources.media_html(image_selection, word, stored)
+            image_media = {
+                "filename": stored,
+                "digest": hashlib.sha256(content).hexdigest(),
+                "size": len(content),
+            }
         audio_downloaded = self._write_audio(word)
         english_field = target["fieldMapping"].get("englishField")
         audio_field = target["fieldMapping"].get("audioField")
@@ -677,6 +748,8 @@ class FactoryService:
                 "tags": tags,
                 "sourceEntry": source_entry,
             }
+            if image_media:
+                expected["imageMedia"] = image_media
             self.completions.expect(save_id, expected)
             note_id = self.anki.add_note(target["deckName"], target["modelName"], fields, tags)
             if type(note_id) is not int or note_id <= 0:
@@ -759,6 +832,8 @@ class FactoryService:
 
         result["saveId"] = save_id
         result.update(self.completions.finish(self.anki, save_id))
+        if image_selection:
+            result.update(self.image_usage_result(image_selection, save_id))
         self.notes.load_db()
         if flag is not None and action == "create" and not card_id:
             self.anki.set_note_cards_flag(result["noteId"], flag)
@@ -842,6 +917,8 @@ class FactoryService:
         draft = session["draft"]
         if not draft:
             raise ServiceError("Load and configure the current card before saving")
+        if draft.get("selectedImage") and action != "create":
+            raise ServiceError("Image selection is available when creating a new note", 409)
 
         target = self._card_target(session, draft)
         fields, _, _ = self._field_payload(session, draft)
@@ -866,6 +943,7 @@ class FactoryService:
             {"sessionId": session_id, "entryId": current["id"], "source": session["source"]},
             bool(draft.get("caseSensitive")),
             matching_headwords,
+            draft.get("selectedImage"),
         )
         return self._complete_source(session, result)
 

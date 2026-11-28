@@ -1,6 +1,6 @@
 # Diki: content identity and curation contract
 
-Last updated: 2026-11-21.
+Last updated: 2026-11-28.
 
 Specification status: English headword and Polish selection compatibility goals,
 acceptable alternate headwords, human selection, and the missing-entry
@@ -296,6 +296,23 @@ is being specified by this answer. See
 [the deferred sentence feature](../roadmap.md#future-discussion-example-sentences-in-anki-notes).
 
 ## Cached source material and compatibility checks
+
+### Direct vocabulary images — authorized 2026-11-28
+
+For the optional new-note image picker, discover only advertised direct JPEG
+vocabulary images under `/images-common/words/` in the resolved English entry's
+`a.dictpict > img.pict` gallery. Preserve entry/headword/case selection; other
+entries, phonetic graphics, CDN thumbnails, and picture-detail pages are not
+image candidates in this version. The image bytes are separate resources and
+are prepared/cacheable on the Mac without refreshing retained HTML. An absent
+or failed image does not mean the dictionary entry is absent.
+
+Meaning-ID labels, picture-detail pages, and additional thumbnail sources remain
+pending exploration. Discovery does not change the translation representation
+or the currently agreed stored-field audit scope. See
+[optional image authoring](../features/image-authoring.md).
+
+### Retained HTML snapshot
 
 The owner wants Diki HTML to be retained and reused for two purposes: offline
 processing of pending vocabulary, and repeated compatibility/contract/refinement

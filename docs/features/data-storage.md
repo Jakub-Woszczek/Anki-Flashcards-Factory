@@ -1,6 +1,6 @@
 # Separate code and durable data
 
-Last updated: 2026-11-22. Status: implemented and local migration completed.
+Last updated: 2026-11-28. Status: implemented and local migration completed.
 
 ## Configuration and ownership
 
@@ -46,6 +46,9 @@ All paths below are relative to the configured data root:
 | `logs/` | Downloader logs | Ignore |
 | `runtime/launchd/` | Generated machine-specific scheduler plist | Ignore |
 | `.local/` | Local-only credentials/retained relay configuration | Ignore |
+| `image_cache/index.sqlite3`, `image_cache/assets/`, `image_cache/search/` | Image candidates/assets, saved query results, and deferred usage events | Track durable metadata/assets together |
+| `image_cache/locks/` | Image preparation/search coordination | Ignore |
+| `experiments/image-search/request-budget.json` | Shared image-provider quota observations/reservations for the app and experiments | Track; lock/temp files remain transient |
 | Locks, SQLite transient journals, temporary writes, macOS metadata | Coordination/disposable files | Ignore |
 
 Stop backend/capture/prefetch writers before taking a Git checkpoint or changing

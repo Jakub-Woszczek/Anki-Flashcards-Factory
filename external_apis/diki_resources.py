@@ -440,6 +440,21 @@ class DikiResources:
             except (TypeError, ValueError, OverflowError):
                 return 0
 
+    def fetch_image(self, url: str) -> bytes:
+        from external_apis.diki_images import vocabulary_image_url
+
+        if vocabulary_image_url(url) != url:
+            raise ResourceError("Invalid Diki vocabulary-image URL")
+        if self.offline:
+            raise CacheMiss("Diki image is not cached and offline mode is enabled")
+        with file_lock(
+            self.request_lock, deadline=self.deadline, clock=self.clock, sleep=self.sleep
+        ):
+            status, content = self._request(url, "image")
+        if status != 200:
+            raise ResourceError("The advertised Diki image is unavailable")
+        return content
+
     def _request(self, url, kind):
         """Caller holds its profile lock through body reads and state updates."""
         self._check_pause()
@@ -518,7 +533,8 @@ class DikiResources:
             )
             text = (
                 ""
-                if kind == "audio" and mp3
+                if (kind == "audio" and mp3)
+                or (kind == "image" and content.startswith(b"\xff\xd8\xff"))
                 else content[:200000].decode("utf-8", errors="replace").lower()
             )
             markers = (

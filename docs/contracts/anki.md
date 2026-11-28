@@ -1,6 +1,6 @@
 # Anki integration and existing collection structure
 
-Last updated: 2026-11-21.
+Last updated: 2026-11-28.
 
 Status: live inventory with owner-confirmed deck history, default note type, image
 candidate semantics, and missing-entry definition. Other behavior is still being clarified.
@@ -99,11 +99,20 @@ Read-only tag inspection on 2026-11-17 found 83 `IMAGE`-tagged notes; the two
 sampled notes (`marlin`, `weeding`) still use `Basic [reverse+audio]`. This is a
 snapshot consistent with candidate marking, not a count of all suitable words.
 
-The owner has ideas for migrating old notes and creating image-type notes during
-the main word-processing flow. They explicitly identify this as another large
-feature for a later discussion. The existing model/template and candidate tag do
-not establish that this end-to-end feature is complete. See the
-[future-work discussion list](../roadmap.md).
+New-note image selection was separately authorized and implemented on 2026-11-28.
+The user may choose one image or none. Selection is draft-only; ordinary creation
+saves the complete note. A chosen image uses the existing
+`Basic [reverse+audio+image]` type for that new note only. The generated image fits
+within 800 × 800 pixels with preserved aspect ratio and no upscaling; one local
+Anki media reference is written to its image field. Diki images use a plain
+`<img>` tag, retaining provenance in cache metadata/picker rather than a card
+footer; external-provider images also include creator/source credits. The
+batch target remains independent, and removing the optional image restores the
+ordinary effective target. Media bytes are verified during note read-back.
+See [image authoring](../features/image-authoring.md) for workflow and recovery.
+
+Existing-note image enrichment and migration remain separately deferred. The
+candidate tag still does not authorize conversion or imply all words were evaluated.
 
 ## Existing-note refresh and follow-up tags
 

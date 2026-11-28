@@ -1,5 +1,7 @@
 """Read-after-write verification and a durable, replayable word-list archive."""
 
+import base64
+import binascii
 import hashlib
 import html
 import json
@@ -152,6 +154,9 @@ class WordCompletion:
         if save["note_id"]:
             return
         expected = json.loads(save["expected_json"])
+        if expected.get("mediaPreparing"):
+            # No addNote request has been issued while this marker is present.
+            return
         ids = anki.invoke("findNotes", query="")
         if anki.last_error or ids is None:
             raise VerificationError(
@@ -230,6 +235,27 @@ class WordCompletion:
                 f"Note {note_id} was read back from Anki, but differs from the submitted content: "
                 f"{', '.join(differences)}. Word retained."
             )
+        media = expected.get("imageMedia")
+        if media:
+            encoded = anki.invoke("retrieveMediaFile", filename=media["filename"])
+            if anki.last_error:
+                raise ConfirmationUnavailable(
+                    "the app could not retrieve the saved image (retrieveMediaFile): "
+                    f"{anki.last_error}. Image content could not be verified."
+                )
+            try:
+                content = (
+                    base64.b64decode(encoded, validate=True)
+                    if isinstance(encoded, str)
+                    and len(encoded) <= media.get("size", 10 * 1024 * 1024) * 4 // 3 + 4
+                    else b""
+                )
+            except (ValueError, binascii.Error):
+                content = b""
+            if hashlib.sha256(content).hexdigest() != media["digest"]:
+                raise VerificationError(
+                    "Saved Anki image differs from the selected image; word retained"
+                )
         if "cardDecks" in expected or expected.get("deckName"):
             cards = anki.get_note_cards(note_id)
             if anki.last_error:

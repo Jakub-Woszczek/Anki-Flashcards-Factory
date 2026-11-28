@@ -16,6 +16,15 @@ behavior when the owner chooses an item to work on.
   rare. This does not concern the Diki cache or durable save-recovery journal.
   See [draft expectations](features/vocabulary-queues.md#unfinished-word-drafts).
 
+- **Existing-note image enrichment:** Explore adding or replacing images on
+  already saved notes; clarify that separate workflow later.
+- **Image-source benchmark:** Consider adding Pexels when new API key issuance resumes.
+- decide what to do with this: https://www.diki.pl/dictionary/picture/meaning/4289
+- **Diki picture details:** Explore picture-detail pages and the additional
+  thumbnail group before deciding how to use them.
+- **Diki image meaning labels:** Explore associating pictures with meaning IDs
+  and displaying Polish sense labels before deciding that UI.
+
 ## Maintenance
 
 Keep only pending thoughts here. When work is completed, document the implemented

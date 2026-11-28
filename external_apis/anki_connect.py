@@ -28,7 +28,10 @@ class AnkiConnect:
             if data.get("error") is not None:
                 self.last_error = str(data["error"])
                 print(f"AnkiConnect error [{action}]: {data['error']}")
-                print(f"params: {params}")
+                diagnostic = (
+                    {"filename": params.get("filename")} if action == "storeMediaFile" else params
+                )
+                print(f"params: {diagnostic}")
                 return None
             return data.get("result")
         except requests.exceptions.RequestException as e:
@@ -79,7 +82,7 @@ class AnkiConnect:
         )
 
     def store_media_file(self, filename: str, content: bytes):
-        """Store audio in the media folder of Anki's active profile."""
+        """Store media bytes in the folder of Anki's active profile."""
         return self.invoke(
             "storeMediaFile", filename=filename, data=b64encode(content).decode("ascii")
         )

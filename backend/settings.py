@@ -69,5 +69,14 @@ def logs_directory() -> Path:
     return data_root() / "logs"
 
 
+def image_cache_directory() -> Path:
+    return data_root() / "image_cache"
+
+
+def image_quota_directory() -> Path:
+    # Retain the experiment's existing account-wide ledger, including queued export events.
+    return data_root() / "experiments" / "image-search"
+
+
 def launchd_directory() -> Path:
     return data_root() / "runtime" / "launchd"

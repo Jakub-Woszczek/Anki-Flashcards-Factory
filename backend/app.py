@@ -16,6 +16,9 @@ from backend.schemas import (
     DeckContextRequest,
     GeminiRequest,
     GeminiReviewRequest,
+    ImageCandidatesRequest,
+    ImageSearchRequest,
+    ImageSelectRequest,
     LookupRequest,
     ModelSchemaRequest,
     ReviewItemCommitRequest,
@@ -29,6 +32,8 @@ from backend.schemas import (
 from backend.services import FactoryService, ServiceError
 from backend.settings import ROOT_DIR, load_environment
 from external_apis.anki_connect import AnkiConnect
+from external_apis.image_quota import QuotaStop
+from external_apis.image_sources import ImageError
 
 load_environment()
 service = FactoryService()
@@ -65,6 +70,10 @@ async def lifespan(application: FastAPI):
             if not getattr(application.state, "shutdown_sync_flushed", False):
                 service.flush_sync()
         finally:
+            images = getattr(service, "images", None)
+            if images is not None:
+                images.close()
+                service.images = None
             service.diki.resources.close()
 
 
@@ -86,6 +95,44 @@ async def service_error_handler(_: Request, error: ServiceError):
 @app.get("/backend/status")
 def status():
     return service.status()
+
+
+@app.exception_handler(ImageError)
+async def image_error_handler(_: Request, error: ImageError):
+    return JSONResponse(status_code=400, content={"detail": str(error)})
+
+
+@app.exception_handler(QuotaStop)
+async def image_quota_handler(_: Request, error: QuotaStop):
+    return JSONResponse(status_code=429, content={"detail": str(error)})
+
+
+@app.post("/backend/sessions/{session_id}/current/images")
+def current_images(session_id: str, request: ImageCandidatesRequest):
+    return service.current_images(session_id, request.entryId, retry=request.retry)
+
+
+@app.post("/backend/sessions/{session_id}/current/images/search")
+def search_images(session_id: str, request: ImageSearchRequest):
+    return service.search_images(session_id, request.entryId, request.provider, request.queryId)
+
+
+@app.post("/backend/sessions/{session_id}/current/images/query")
+def image_query(session_id: str, request: SourceEntryRequest):
+    return service.image_query(session_id, request.entryId)
+
+
+@app.post("/backend/sessions/{session_id}/current/images/select")
+def select_image(session_id: str, request: ImageSelectRequest):
+    return service.select_image(session_id, request.entryId, request.candidateId)
+
+
+@app.get("/backend/images/assets/{name}")
+def image_asset(name: str):
+    resources = service.image_resources()
+    path = resources.asset_path(name)
+    resources.asset_bytes(name.split(".")[0])
+    return FileResponse(path, media_type="image/png" if path.suffix == ".png" else "image/jpeg")
 
 
 @app.get("/backend/remote-node/health")
