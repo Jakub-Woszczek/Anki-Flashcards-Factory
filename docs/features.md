@@ -10,6 +10,7 @@ tested. Specification status and implementation status are separate.
 | --- | --- | --- |
 | Dictionary CLI and capture | Resolve the Diki English entry, show usage examples, and append chosen vocabulary | Present; browser/CLI now preserve resolved headword casing and distinguish case-specific meanings. [ADR 0005](decisions/0005-diki-headwords-and-case.md). Source: `tools/diki_lookup.py` |
 | Word intake and processing | Consume main/book files as pending queues | `Q-001` implemented: discover/open live files, consume exact current occurrences, preserve concurrent capture and recover interrupted removals. Upload/paste, queue editing/creation/deletion retired. [Rules](features/vocabulary-queues.md) |
+| Keyboard word processing | Process vocabulary and dictionary choices with the keyboard | Cmd+Enter creates/updates, Cmd+E discards, WASD/arrows move among translations and Diki alternatives, and unresolved lookup autofocuses with Enter submission. [Shortcuts](features/vocabulary-queues.md#keyboard-workflow), [lookup focus](features/diki-results.md#keyboard-lookup-and-choices) |
 | Translation curation | Choose a diverse, useful set of Diki translation strings | Present; human selection confirmed. Editing/custom additions present, possible selection-only direction not final. [Diki contract](contracts/diki.md) |
 | Diki result recognition | Distinguish English→Polish entries, choices, collocations, and missing/unknown results | Shared structural detection, separate spelling/related/headword choices, offline selected-entry reuse, and durable unknown-layout diagnostics. [Feature](features/diki-results.md), [ADR 0007](decisions/0007-diki-result-recognition.md) |
 | Anki target selection | Select deck, note type, and field mapping for creation | Present; default type and historical deck context confirmed. [Anki contract](contracts/anki.md) |
@@ -46,6 +47,7 @@ Contracts and ADRs retain ownership of detailed rules and decisions.
 
 | Completed | Change | Documentation |
 | --- | --- | --- |
+| 2026-11-28 | Added guarded word save/discard shortcuts, spatial WASD/arrow selection, visible focus/hints, and Diki lookup autofocus/Enter submission | [Keyboard workflow](features/vocabulary-queues.md#keyboard-workflow), [Diki lookup](features/diki-results.md#keyboard-lookup-and-choices) |
 | 2026-11-28 | Integrated optional new-word images, direct Diki discovery, provider picker, local query help, phone-size normalization, and verified image-note saving | [Optional image authoring](features/image-authoring.md) |
 | 2026-11-28 | Benchmarked ten unseen words on Unsplash/Pixabay with five images, genuine local-Llama queries, shared quota guards, and a matching PDF grid | [Local-Llama image benchmark](features/image-search-benchmark.md#two-provider-local-llama-run--2026-11-28) |
 | 2026-11-27 | Added experimental read-only Anki image-note sampling and a four-provider visual Markdown benchmark; executed 10 notes with direct and meaning-aware queries | [Image-search experiment](features/image-search-benchmark.md) |

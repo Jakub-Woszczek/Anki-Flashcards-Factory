@@ -42,6 +42,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   outline-offset: 2px;
 }
 
+kbd { display: inline-block; padding: 1px 5px; border: 1px solid currentColor; border-radius: 3px; font: 0.75em ui-monospace, monospace; opacity: 0.85; white-space: nowrap; }
+.keyboard-hint { margin: 10px 0; color: #61777d; font-size: 0.75rem; line-height: 1.5; }
+.translation-row:has(.translation-toggle input:focus-visible) { outline: 3px solid var(--blue); outline-offset: 2px; background: #e8f0ed; }
+.suggestion-list button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; background: #e8f0ed; }
+
 .app-shell, .workspace-shell { width: min(1440px, calc(100% - 48px)); margin: 0 auto; padding-bottom: 64px; }
 
 .topbar {

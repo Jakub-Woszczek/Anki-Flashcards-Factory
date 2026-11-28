@@ -4,6 +4,8 @@ import { OfflineDownloads } from './OfflineDownloads'
 import { NodeHealth } from './NodeHealth'
 import { TranslationEditor } from './TranslationEditor'
 import { ImagePicker } from './ImagePicker'
+import { DikiLookup } from './DikiLookup'
+import { isTypingTarget, moveChoice, navigationDirection } from './keyboard'
 import type {
   Draft,
   DeckContext,
@@ -604,7 +606,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [pendingRemoval, setPendingRemoval] = useState<SaveResult | null>(null)
-  const [suggestionInput, setSuggestionInput] = useState('')
+  const [lookingUp, setLookingUp] = useState(false)
   const [customTag, setCustomTag] = useState('')
   const [removeTags, setRemoveTags] = useState<string[]>([])
   const [flag, setFlag] = useState<number | null>(null)
@@ -619,6 +621,44 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
   const [imageBusy, setImageBusy] = useState(false)
   const draftTimer = useRef<ReturnType<typeof window.setTimeout> | undefined>(undefined)
   const sourceEntry = useRef<string | undefined>(undefined)
+  const transitionInFlight = useRef(false)
+  const lookupInFlight = useRef(false)
+  const workspace = useRef<HTMLElement>(null)
+  const focusedChoices = useRef<{ entry: string; lookup: LookupResult | null } | null>(null)
+  const busy = loading || saving || lookingUp || imageBusy
+  const canCommit = Boolean(session?.current && draft && (session.mode === 'review' || lookup?.exactMatch) && effectiveConfigurationReady() && (!(existing || draft.existingNoteId) || existing))
+
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || !workspace.current || document.querySelector('[aria-modal="true"]')) return
+      const completion = event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && (event.key === 'Enter' || event.key.toLowerCase() === 'e')
+      if (completion) {
+        if (isReview) return
+        event.preventDefault()
+        if (event.repeat || busy || transitionInFlight.current || lookupInFlight.current || pendingRemoval || !session?.current) return
+        if (event.key === 'Enter') { if (canCommit) void commitCurrent() }
+        else void discardCurrent()
+        return
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || isTypingTarget(event.target) || !navigationDirection(event.key)) return
+      if (busy || pendingRemoval) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      // Do not hijack navigation on unrelated controls such as tags or buttons.
+      const scope = target?.closest<HTMLElement>('[data-keyboard-choices]')
+        ?? (target === document.body || target === workspace.current ? workspace.current.querySelector<HTMLElement>('[data-keyboard-choices]') : null)
+      if (scope && moveChoice(scope, event.key)) event.preventDefault()
+    }
+    document.addEventListener('keydown', keydown)
+    return () => document.removeEventListener('keydown', keydown)
+  })
+
+  useEffect(() => {
+    if (busy || pendingRemoval || !session?.current || (session.mode === 'add' && !lookup?.exactMatch) || document.querySelector('[aria-modal="true"]')) return
+    const key = `${session.id}:${session.current.id}`
+    if (focusedChoices.current?.entry === key && focusedChoices.current.lookup === lookup) return
+    const first = workspace.current?.querySelector<HTMLInputElement>('.translation-groups [data-keyboard-choice]:not(:disabled)')
+    if (first) { first.focus({ preventScroll: true }); focusedChoices.current = { entry: key, lookup } }
+  }, [busy, pendingRemoval, session, lookup])
 
   // Review-by-tag/flag walks an in-memory snapshot instead of a persisted session:
   // this rebuilds the same shape the rest of the workspace already expects.
@@ -774,7 +814,6 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
     if (nextSession.mode === 'add') {
       if (nextSession.draft?.word) {
         setDraft(nextSession.draft)
-        setSuggestionInput(nextSession.draft.word)
         setLookup({
           word: nextSession.draft.word,
           exactMatch: Boolean(nextSession.draft.groups?.length),
@@ -830,13 +869,16 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         existingNoteId: note.noteId,
       }
       setDraft(reviewDraft)
-      setSuggestionInput(reviewDraft.word ?? '')
     } catch (requestError) {
       setError(errorMessage(requestError))
     }
   }
 
   async function lookupCurrent(word?: string, headword?: string, preserveDraft = false) {
+    if (lookupInFlight.current) return
+    lookupInFlight.current = true
+    setLookingUp(true)
+    if (draftTimer.current) window.clearTimeout(draftTimer.current)
     const entryId = sourceEntry.current
     setError(null)
     setPreview(null)
@@ -846,7 +888,6 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         : await api.post<LookupResult>(`/backend/sessions/${sessionId}/current/lookup`, { word, headword, entryId, preserveDraft })
       if (!isReview && entryId !== sourceEntry.current) return
       setLookup(result)
-      setSuggestionInput(result.word)
       const nextDraft: Draft = {
         ...result.draft,
         entryId: result.entryId,
@@ -873,6 +914,9 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
       }
     } catch (requestError) {
       setError(errorMessage(requestError))
+    } finally {
+      lookupInFlight.current = false
+      setLookingUp(false)
     }
   }
 
@@ -1124,7 +1168,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
   }
 
   async function commitCurrent() {
-    if (!session || !draft) return
+    if (!session || !draft || busy || transitionInFlight.current || lookupInFlight.current || pendingRemoval) return
     if (!effectiveConfigurationReady()) {
       setError('Finish the Anki configuration before saving this card.')
       return
@@ -1134,6 +1178,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
       setError(`This existing note uses ${existing.modelName}. Select that note type before updating it.`)
       return
     }
+    transitionInFlight.current = true
     setSaving(true)
     setError(null)
     try {
@@ -1177,6 +1222,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
     } catch (requestError) {
       setError(errorMessage(requestError))
     } finally {
+      transitionInFlight.current = false
       setSaving(false)
     }
   }
@@ -1198,7 +1244,8 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
   }
 
   async function discardCurrent() {
-    if (!session) return
+    if (!session?.current || busy || transitionInFlight.current || lookupInFlight.current || pendingRemoval) return
+    transitionInFlight.current = true
     setSaving(true)
     setError(null)
     try {
@@ -1219,6 +1266,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
     } catch (requestError) {
       setError(errorMessage(requestError))
     } finally {
+      transitionInFlight.current = false
       setSaving(false)
     }
   }
@@ -1308,11 +1356,11 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
   const useGeminiReview = Boolean(isDuplicate && draft?.tags?.includes('GEMINI_DIFF'))
 
   return (
-    <main className="workspace-shell">
+    <main className="workspace-shell" ref={workspace}>
       <header className="topbar workspace-topbar">
         <div className="brand"><span className="brand__mark">AF</span><span>Anki Flashcards Factory</span></div>
         <div className="queue-meter"><span>{session.mode === 'review' ? 'REVIEW QUEUE' : 'ADD QUEUE'}</span><strong>{session.remainingCount} <small>remaining</small></strong></div>
-        {!isReview ? <button className="tiny-button" type="button" disabled={saving || loading} onClick={() => void loadWorkspace()}>Reload source</button> : null}
+        {!isReview ? <button className="tiny-button" type="button" disabled={busy} onClick={() => void loadWorkspace()}>Reload source</button> : null}
         <button className="button button--secondary" type="button" onClick={() => void exitWorkspace()}>Exit to home</button>
       </header>
 
@@ -1337,27 +1385,18 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
 
           {existingEnglish && existingEnglish !== currentWord ? <p className="muted">Existing English: <strong>{existingEnglish}</strong> — kept when updating this note.</p> : null}
 
-          {isDuplicate ? <section className="duplicate-decision"><div><p className="duplicate-alert-label">EXISTING ANKI NOTE DETECTED</p>{existing ? <div className="duplicate-decision__details"><div className="duplicate-decision__current"><span>Current translation</span><div dangerouslySetInnerHTML={{ __html: existing.fields[cardTarget.fieldMapping.translationField ?? ''] || '<i>(empty)</i>' }} /></div><p className="duplicate-decision__tags"><strong>Existing tags:</strong> <span>{existing.tags.length ? existing.tags.join(', ') : 'none'}</span></p></div> : <p>Loading the current Anki card...</p>}</div>{!isReview ? <div className="duplicate-decision__actions"><button className="button button--secondary" type="button" disabled={saving} onClick={() => void discardCurrent()}>Discard card from queue</button></div> : null}</section> : null}
+          {isDuplicate ? <section className="duplicate-decision"><div><p className="duplicate-alert-label">EXISTING ANKI NOTE DETECTED</p>{existing ? <div className="duplicate-decision__details"><div className="duplicate-decision__current"><span>Current translation</span><div dangerouslySetInnerHTML={{ __html: existing.fields[cardTarget.fieldMapping.translationField ?? ''] || '<i>(empty)</i>' }} /></div><p className="duplicate-decision__tags"><strong>Existing tags:</strong> <span>{existing.tags.length ? existing.tags.join(', ') : 'none'}</span></p></div> : <p>Loading the current Anki card...</p>}</div>{!isReview ? <div className="duplicate-decision__actions"><button className="button button--secondary" type="button" disabled={busy} aria-keyshortcuts="Meta+E" onClick={() => void discardCurrent()}>Discard card from queue <kbd>⌘E</kbd></button></div> : null}</section> : null}
 
           <section className="ai-assist"><button className="button button--secondary" type="button" disabled={geminiLoading || !draft?.word} onClick={() => void askGemini(useGeminiReview)}>{geminiLoading ? 'Asking AI...' : useGeminiReview ? 'Compare translations using AI' : 'Translate word using AI'}</button>{geminiText ? <div className="ai-assist__answer"><MarkdownAnswer value={geminiText} /></div> : null}</section>
 
           <div className="workspace-grid">
 
             <section className="editor-column">
-              {lookup && !lookup.exactMatch ? <section className="panel suggestion-panel">
-                <p className="eyebrow">DIKI LOOKUP</p>
-                <h2>{lookup.entryChoices?.length ? 'Choose an English headword' : lookup.suggestions.length ? 'Choose a spelling suggestion' : lookup.relatedEntries?.length ? 'Choose a related dictionary entry' : lookup.pageKind === 'collocation' ? 'Diki returned a collocation' : lookup.pageKind === 'unknown' ? 'Unrecognized Diki layout' : 'No English→Polish entry found'}</h2>
-                {lookup.pageKind === 'collocation' ? <p className="muted">This is a collocation result, not a full dictionary entry.</p> : null}
-                <div className="suggestion-edit"><input className="text-input" value={suggestionInput} onChange={(event) => setSuggestionInput(event.target.value)} /><button className="button button--secondary" type="button" onClick={() => void lookupCurrent(suggestionInput)}>Look up</button></div>
-                {lookup.entryChoices?.length ? <div className="suggestion-list">{lookup.entryChoices.map((headword) => <button key={headword} type="button" onClick={() => void lookupCurrent(lookup.lookupQuery ?? lookup.word, headword)}>{headword}</button>)}</div>
-                  : lookup.suggestions.length ? <div className="suggestion-list">{lookup.suggestions.map((suggestion) => <button key={suggestion} type="button" onClick={() => void lookupCurrent(suggestion)}>{suggestion}</button>)}</div>
-                    : lookup.relatedEntries?.length ? <div className="suggestion-list">{lookup.relatedEntries.map((related) => <button key={related} type="button" onClick={() => void lookupCurrent(related)}>{related}</button>)}</div>
-                      : <p className="muted">No alternative entries were provided. You can try another lookup or create a custom card.</p>}
-              </section> : null}
+              {lookup && !lookup.exactMatch ? <DikiLookup result={lookup} disabled={busy} onLookup={lookupCurrent} /> : null}
 
               {cardReady ? <><section className="panel translations-panel">
                 <div className="panel__heading"><div><h2>Meanings from Diki</h2></div><div className="translation-heading-actions">{session.mode === 'review' ? <button className="tiny-button" type="button" disabled={!draft?.word} onClick={() => void lookupCurrent(draft?.word)}>Refresh Diki</button> : null}<span className="counter-badge">{selectedGroups(draft).flat().length} selected</span></div></div>
-                <TranslationEditor key={session.current?.id} groups={draft?.groups ?? []} disabled={!draft} emptyText={session.mode === 'review' ? 'Create a translation below or use the existing card fields as your starting point.' : 'Choose a spelling, then look it up again. You may also create a custom translation.'} onChange={(groups, persist = true) => {
+                <TranslationEditor key={session.current?.id} groups={draft?.groups ?? []} disabled={!draft || busy} emptyText={session.mode === 'review' ? 'Create a translation below or use the existing card fields as your starting point.' : 'Choose a spelling, then look it up again. You may also create a custom translation.'} onChange={(groups, persist = true) => {
                   if (!draft) return
                   if (persist) scheduleDraft({ ...draft, groups })
                   else setDraft({ ...draft, groups })
@@ -1367,7 +1406,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
               {!isReview && !isDuplicate && draft?.resolvedWord && draft.entryId && sessionId ? <ImagePicker
                 key={`${draft.entryId}:${draft.resolvedWord}:${JSON.stringify(draft.dikiImages)}`}
                 sessionId={sessionId} entryId={draft.entryId} word={draft.resolvedWord}
-                selected={draft.selectedImage} disabled={saving || imageBusy}
+                selected={draft.selectedImage} disabled={busy}
                 beforeSearch={flushImageDraft} onSelect={selectImage}
               /> : null}
 
@@ -1390,7 +1429,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
 
               {!isDuplicate && session.mode === 'add' ? <section className="card-target-override"><div><p className="eyebrow">ONE CARD ONLY</p><h3>Override destination</h3><p>Use another deck or note type for this card without changing the queue target.</p></div><div className="override-actions"><button className="button button--secondary" type="button" onClick={() => overrideOpen ? setOverrideOpen(false) : void openOverride()}>{overrideOpen ? 'Hide override' : draft?.targetOverride ? 'Edit override' : 'Override this card'}</button>{draft?.targetOverride ? <button className="text-button" type="button" onClick={clearOverride}>Use batch target</button> : null}</div>{overrideOpen ? <div className="override-form"><label className="field-label">Deck for this card</label><select className="select-input" value={draft?.targetOverride?.deckName ?? ''} onChange={(event) => void chooseOverrideDeck(event.target.value)}><option value="">Choose a deck</option>{decks.map((deck) => <option key={deck} value={deck}>{deck}</option>)}</select><label className="field-label">Note type for this card</label><select className="select-input" value={draft?.targetOverride?.modelName ?? ''} onChange={(event) => void chooseOverrideModel(event.target.value)}><option value="">Choose a note type</option>{[...overrideModels, ...models.filter((model) => !overrideModels.includes(model))].map((model) => <option key={model} value={model}>{model}{overrideModels.includes(model) ? ' (in deck)' : ''}</option>)}</select>{overrideSchema ? <div className="override-mapping"><label className="mapping-row">English word<select value={draft?.targetOverride?.fieldMapping?.englishField ?? ''} onChange={(event) => changeOverrideMapping({ englishField: event.target.value })}><option value="">Select field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Polish translation<select value={draft?.targetOverride?.fieldMapping?.translationField ?? ''} onChange={(event) => changeOverrideMapping({ translationField: event.target.value })}><option value="">Select field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Audio <span>optional</span><select value={draft?.targetOverride?.fieldMapping?.audioField ?? ''} onChange={(event) => changeOverrideMapping({ audioField: event.target.value })}><option value="">No audio field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label></div> : null}</div> : null}</section> : null}
 
-              <section className="commit-panel">{notice ? <p className="commit-panel__notice">{notice}</p> : null}<button className="button button--primary button--commit" type="button" disabled={saving || imageBusy || !draft || !cardReady || !effectiveConfigurationReady() || (isDuplicate && !existing)} onClick={() => void commitCurrent()}>{saving ? 'Saving...' : isDuplicate ? 'Update and continue' : 'Create and continue'}</button><div className="commit-secondary-actions"><button className="text-button text-button--danger" type="button" disabled={saving || imageBusy} onClick={() => void discardCurrent()}>{isReview ? 'Next review item' : 'Discard from queue'}</button>{session.mode === 'add' ? <button className="text-button" type="button" disabled={saving || imageBusy} onClick={() => setCustomCardOpen(true)}>Create custom card</button> : null}</div></section>
+              <section className="commit-panel">{notice ? <p className="commit-panel__notice">{notice}</p> : null}<button className="button button--primary button--commit" type="button" disabled={busy || !canCommit} aria-keyshortcuts={isReview ? undefined : 'Meta+Enter'} onClick={() => void commitCurrent()}>{saving ? 'Saving...' : isDuplicate ? 'Update and continue' : 'Create and continue'}{!isReview ? <> <kbd>⌘Enter</kbd></> : null}</button><div className="commit-secondary-actions"><button className="text-button text-button--danger" type="button" disabled={busy} aria-keyshortcuts={isReview ? undefined : 'Meta+E'} onClick={() => void discardCurrent()}>{isReview ? 'Next review item' : <>Discard from queue <kbd>⌘E</kbd></>}</button>{session.mode === 'add' ? <button className="text-button" type="button" disabled={busy} onClick={() => setCustomCardOpen(true)}>Create custom card</button> : null}</div></section>
             </aside>
           </div>
           {overrideOpen && !isDuplicate && session.mode === 'add' ? <div className="override-destination-backdrop" role="dialog" aria-modal="true" aria-label="Override destination"><section className="override-destination-dialog"><div className="panel__heading"><div><p className="eyebrow">ONE CARD ONLY</p><h2>Override destination</h2><p>Choose another deck or note type for this card. The queue target will not change.</p></div><button className="tiny-button" type="button" onClick={() => setOverrideOpen(false)}>Close</button></div><label className="field-label">Deck for this card</label><select className="select-input" value={draft?.targetOverride?.deckName ?? ''} onChange={(event) => void chooseOverrideDeck(event.target.value)}><option value="">Choose a deck</option>{decks.map((deck) => <option key={deck} value={deck}>{deck}</option>)}</select><label className="field-label">Note type for this card</label><select className="select-input" value={draft?.targetOverride?.modelName ?? ''} onChange={(event) => void chooseOverrideModel(event.target.value)}><option value="">Choose a note type</option>{[...overrideModels, ...models.filter((model) => !overrideModels.includes(model))].map((model) => <option key={model} value={model}>{model}{overrideModels.includes(model) ? ' (in deck)' : ''}</option>)}</select>{overrideSchema ? <div className="override-mapping"><label className="mapping-row">English word<select value={draft?.targetOverride?.fieldMapping?.englishField ?? ''} onChange={(event) => changeOverrideMapping({ englishField: event.target.value })}><option value="">Select field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Polish translation<select value={draft?.targetOverride?.fieldMapping?.translationField ?? ''} onChange={(event) => changeOverrideMapping({ translationField: event.target.value })}><option value="">Select field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Audio <span>optional</span><select value={draft?.targetOverride?.fieldMapping?.audioField ?? ''} onChange={(event) => changeOverrideMapping({ audioField: event.target.value })}><option value="">No audio field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label></div> : null}<div className="override-destination-actions">{draft?.targetOverride ? <button className="button button--secondary" type="button" onClick={clearOverride}>Use batch target</button> : null}<button className="button button--primary" type="button" onClick={() => setOverrideOpen(false)}>Done</button></div></section></div> : null}

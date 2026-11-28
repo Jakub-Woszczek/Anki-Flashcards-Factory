@@ -1,6 +1,6 @@
 # Vocabulary sources and queue lifecycle
 
-Last updated: 2026-11-22.
+Last updated: 2026-11-28.
 
 Status: file-backed processing implemented as `Q-001`. The owner approved the
 implementation and the UI simplifications below after the handbook walkthrough.
@@ -86,6 +86,49 @@ If source removal itself fails, the browser shows **Retry queue removal**, inclu
 after reopening the workspace. That explicit local-only retry never creates or
 reconfirms a note, and preserves concurrent capture and other duplicate occurrences.
 See [Anki completion semantics](../contracts/anki.md#acknowledged-creation-with-failed-follow-up-confirmation).
+
+## Keyboard workflow
+
+Implemented 2026-11-28 for main/book word processing:
+
+| Keys | Action |
+| --- | --- |
+| **Cmd+Enter** | Invoke **Create and continue** or **Update and continue**, with the same availability checks as the button |
+| **Cmd+E** | Invoke **Discard from queue**, including the prominent existing-note discard action; Anki is unchanged |
+| **W/A/S/D** or **arrow keys** | Move focus up/left/down/right among visible translations or Diki alternatives |
+| **Space** on a translation | Select/deselect that translation or line-break option |
+| **Enter** on a Diki alternative | Look up that headword, spelling suggestion, or related entry |
+
+Resolved words initially focus the first translation. Navigation follows rendered
+positions, including wrapped rows and sense groups, and scrolls the focused choice
+into view. At a directional boundary, focus stays put. Focus highlighting is
+separate from selection; moving does not change the chosen translations. Tab keeps
+its normal role for reaching edit/reset controls and other fields. The same choice
+navigation is available in marked-note review, but Cmd+Enter/Cmd+E completion
+shortcuts apply only to vocabulary queues.
+
+WASD/arrows do not intercept text editing or select menus. Cmd+Enter/Cmd+E are
+deliberate workspace actions, including when a text field has focus. Workspace
+shortcuts pause for modal dialogs, loading, saves, image preparation/selection,
+dictionary lookups, and pending queue-removal recovery. Completion ignores held-key
+repeats; synchronous request guards also prevent overlapping save/discard actions.
+Both discard buttons and the shortcut use the same action.
+
+The unresolved Diki input receives focus with the caret at the end and submits on
+Enter. See [lookup keyboard behavior](diki-results.md#keyboard-lookup-and-choices).
+Shortcut hints appear beside the relevant controls.
+
+Verification: `python -m tools.check` passed Ruff lint/format, Pyright, 349 tests
+(343 passed, 6 skipped), and the frontend TypeScript/production build. An isolated
+headless Chrome smoke check used the built frontend with every HTTP request
+fulfilled from controlled fixtures. It exercised create/update, both new-word and
+existing-note discard, repeat/in-flight guards, custom-card/target/image modal
+isolation, pending-removal blocking, spatial navigation at desktop and narrow
+widths, visible focus, Space selection, and ordinary translation/query typing.
+It also checked Diki input caret/Enter, empty-query rejection, single-flight
+lookups, and all three alternative-choice types, including original-query
+preservation for headword selection. No real Anki/Diki/provider requests or
+personal queue mutations were used.
 
 ## Resolve one original entry at a time
 

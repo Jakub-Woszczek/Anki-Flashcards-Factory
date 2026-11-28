@@ -1,6 +1,6 @@
 # Diki result recognition and lookup choices
 
-Last updated: 2026-11-22. Status: implemented.
+Last updated: 2026-11-28. Status: implemented.
 
 The browser, CLI, and HTML fetch validator share a pure result inspector in
 `external_apis/diki_page.py`. It distinguishes valid source HTML from a resolved
@@ -76,6 +76,25 @@ Examples:
   actually present in the saved rows).
 - `take issue with sb` offers full-entry headwords; choosing
   `take issue with somebody` does not merge `take issue with something` meanings.
+
+## Keyboard lookup and choices
+
+Implemented 2026-11-28: an unresolved result (including **No English→Polish entry
+found**) automatically focuses the lookup input with its current query preserved
+and the caret at the end. Enter submits **Look up**; blank queries are disabled.
+Focus is applied once per new result, not on every render or keystroke.
+
+Tab from the query through **Look up** to the alternatives. **W/A/S/D** and arrow
+keys move focus spatially between headword, spelling, or related-entry buttons;
+**Enter** activates the focused choice. Headword choices still send the original
+query plus the chosen headword; spelling/related choices perform a new lookup.
+The three choice sources retain their existing precedence and labels.
+
+Lookup requests are single-flight. While one is pending, the input is read-only,
+the lookup/choice buttons are disabled, and word completion is blocked. Repeated
+Enter and IME composition do not submit a second lookup. Normal WASD typing in the
+query remains untouched. See [queue shortcuts](vocabulary-queues.md#keyboard-workflow)
+for save/discard behavior and focus navigation.
 
 ## Unknown-layout diagnostics
 
