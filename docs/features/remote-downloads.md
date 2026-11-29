@@ -1,6 +1,6 @@
 # Remote Diki downloader
 
-Last updated: 2026-11-25. Manual downloads verified live; automatic scheduling
+Last updated: 2026-11-30. Manual downloads verified live; automatic scheduling
 implemented locally and requires an updated worker deployment.
 
 The owner requested restoring the Northflank downloader from stash
@@ -9,6 +9,12 @@ preserving its behavior. The worker is an optional remote dictionary-preparation
 component; the browser, backend, queues, and Anki remain on the Mac.
 
 ## Preserved workflow
+
+As of 2026-11-29, the updated worker additionally advertises `verbFormsVersion: 1`
+and accepts independent audio-only verb-form plans bound to retained Mac HTML.
+These share existing budgets, transfer/ACK recovery, and cleanup. Update the worker
+to enable form downloads; an older worker does not prevent ordinary HTML coverage.
+See [verb-form preparation](verb-forms.md#independent-recordings-and-remote-preparation).
 
 1. The Mac explicitly submits missing work from text lists or command-line words.
    It neither consumes nor rewrites the source queues.
@@ -51,6 +57,28 @@ global budgets/cooldowns and guard old ACKs against new job generations.
 - Bearer secrets stay in runtime configuration, HTTPS certificates are verified,
   redirects are refused, source URLs are allow-listed, and artifacts use SHA-256.
   No credential or certificate is embedded in the image.
+
+## Worker image import coverage — 2026-11-30
+
+The owner reported a Northflank startup failure importing
+`external_apis.diki_images`. The image's explicit module list predated image and
+verb-form support: both `diki_images.py` and `diki_verb_forms.py` were omitted even
+though the shared parser now imports them. Both modules are now copied into the
+worker image. The Dockerfile also imports `deploy.northflank.app` after all source
+copies, so an incomplete packaged import graph fails the build before deployment.
+This import does not start the worker, require runtime secrets, or open `/data`.
+The image retains its explicit source allow-list and excludes personal data.
+
+Verification: `python -m tools.check` passed Ruff lint/format (90 Python files),
+Pyright with zero errors/warnings, 401 tests (395 passed, 6 skipped), and the
+frontend TypeScript/build. The Linux/amd64 `diki-remote:packaging-fix` image built
+successfully, including the import check. Its default entrypoint passed a local
+smoke test with a 256 MiB limit, temporary `/data` tmpfs, disposable runtime token,
+and external networking disabled: health reported protocol 2, unauthenticated
+status returned 401, authenticated status advertised scheduling/verb-form support
+with an empty queue and zero upstream requests, and graceful shutdown exited 0.
+The disposable container was removed. Northflank needs a rebuilt image deployed
+from the corrected revision; this local verification did not change the service.
 
 ## Ready HTML categories — 2026-11-25
 

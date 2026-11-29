@@ -3,7 +3,11 @@
 import re
 
 CONTRACT_VERSION = 3
-NOTE_TYPES = ("Basic [reverse+audio]", "Basic [reverse+audio+image]")
+NOTE_TYPES = (
+    "Basic [reverse+audio]",
+    "Basic [reverse+audio+image]",
+    "Basic [reverse+audio+verb_forms]",
+)
 EN_WORD_PATTERN = re.compile(r"[A-Za-z '’.,!?-]+")
 
 

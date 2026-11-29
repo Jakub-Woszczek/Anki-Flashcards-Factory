@@ -16,8 +16,26 @@ MAX_AUDIO_URLS = 32
 def validate_audio_plan(plan):
     """Validate bounded, HTML-free instructions from the authenticated Mac."""
     try:
-        if set(plan) != {"htmlDigest", "urls", "discoveryVersion"}:
+        if set(plan) not in (
+            {"htmlDigest", "urls", "discoveryVersion"},
+            {"htmlDigest", "urls", "discoveryVersion", "verbForm"},
+        ):
             raise ValueError("Invalid audio plan fields")
+        if "verbForm" in plan:
+            form = plan["verbForm"]
+            if (
+                not isinstance(form, dict)
+                or set(form) != {"query", "text"}
+                or any(
+                    not isinstance(value, str)
+                    or not value
+                    or len(value) > 500
+                    or " ".join(value.split()) != value
+                    or "\0" in value
+                    for value in form.values()
+                )
+            ):
+                raise ValueError("Invalid verb recording context")
         if not re.fullmatch(r"[a-f0-9]{64}", plan["htmlDigest"]):
             raise ValueError("Invalid audio plan HTML checksum")
         if (

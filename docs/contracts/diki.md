@@ -1,6 +1,6 @@
 # Diki: content identity and curation contract
 
-Last updated: 2026-11-28.
+Last updated: 2026-11-29.
 
 Specification status: English headword and Polish selection compatibility goals,
 acceptable alternate headwords, human selection, and the missing-entry
@@ -280,6 +280,54 @@ spelling, then space-only variants, with British before American within each tie
 That is observed fallback behavior, not an acceptance criterion requiring British
 speech. No chooser, dialect setting, or change to selection order was requested.
 Audio remains an enrichment to the core English/Polish note content.
+
+## Verb forms
+
+Owner-approved 2026-11-29. Extract Diki's advertised `.vf` blocks for the selected
+verb meanings, retaining entry/meaning/part-of-speech identity. All Diki form blocks
+qualify, including regular spelling adjustments. A noun section does not inherit a
+preceding verb's forms. Preserve original headword identity and the selected Polish
+content separately from verb-form HTML.
+
+The generated `verb_forms` field uses `past tense:` and `past participle:` labels
+with the `verb-form-label` class.
+The card template places English first, its main audio next, and the form block
+underneath, inside the same word container. The form block is 70% of the English
+font size; tense labels are bold green (`#228b22`).
+The complete form block, including all form audio controls, is initially collapsed
+inside `<details class="verb-forms-hint">` with a **past forms** summary. Clicking
+reveals its full contents; each newly rendered card side starts closed again.
+The main word and its normal Anki audio remain outside that collapsed section.
+Unqualified forms belong to both dialect lists. Keep a compact two-line block only
+when each available tense has one spelling shared by both dialects. Repeated
+metadata for the same spelling and missing audio do not change that decision.
+
+If either tense has multiple spellings or different British/American spelling sets,
+render the whole field as a three-row table: `Dialect | Br | Amer`, past tense, and
+past participle. Both tenses use the grid, even when only one is complicated. Each
+alternative occupies its own line in its dialect cell, with its audio alongside.
+Shared alternatives appear explicitly in both columns, including identical columns
+for cases such as `gnawed/gnawn`. Subtle borders divide the cells. Unavailable cells
+stay empty; compact output omits unavailable tense rows. No known forms means an
+empty field. Dictionary text is HTML-escaped in both layouts.
+
+Each displayed form has at most one available local sound reference, selected
+British-first with American fallback. Spelling dialect and recording accent are
+independent: use the advertised recording even if its accent differs from the
+form's dialect label. Do not guess recording filenames or infer audio availability
+from phonetic imagery. Missing audio does not remove known form text.
+Form recordings use explicit click-to-play buttons beside local
+`<audio preload="none" src="verb-….mp3">` elements, not Anki `[sound:…]` tags:
+ordinary hint fields do not suppress hidden audio's automatic playback. Neither
+rendering the card nor opening the section starts a form recording. Media references
+stay in the note field so Anki can discover and synchronize the local files.
+
+Source metadata is carried during curation and verified against retained HTML at
+preview/save. This is additional provenance for conjugation choice, not a new
+requirement to recover original group identity from stored Polish translations.
+Do not infer a confirmed meaning from arbitrary edited/custom wording. Conflicting
+selected conjugations and unresolved provenance are shown/logged for later owner
+decisions rather than silently merged. See [implemented behavior](../features/verb-forms.md).
 
 ## Example sentences
 

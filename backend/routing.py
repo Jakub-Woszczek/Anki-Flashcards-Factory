@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from backend.settings import database_path
+from backend.verb_forms import DECK as VERB_DECK
+from backend.verb_forms import MODEL as VERB_MODEL
 
 NORMAL_MODEL = "Basic [reverse+audio]"
 CUSTOM_MODEL = "Basic dikiMiss [+image]"
@@ -16,6 +18,7 @@ DEFAULT_DESTINATIONS = {
     "Basic [reverse+audio+image]": "English::6#-wiht-picture",
     "TEMP Image recall": "English::5#-image-recall",
     CUSTOM_MODEL: "English::Diki_missing",
+    VERB_MODEL: VERB_DECK,
 }
 NORMAL_MAPPING = {
     "englishField": "en_word",
@@ -72,7 +75,21 @@ class DeckRouting:
             row = db.execute(
                 "SELECT revision,config_json FROM deck_routing WHERE profile=?", (profile,)
             ).fetchone()
-        return row[0], json.loads(row[1])
+            revision, config = row[0], json.loads(row[1])
+            missing = set(DEFAULT_DESTINATIONS) - set(config["global"])
+            if missing:
+                for model in missing:
+                    config["global"][model] = initial["global"][model]
+                revision += 1
+                db.execute(
+                    "UPDATE deck_routing SET revision=?,config_json=? WHERE profile=?",
+                    (
+                        revision,
+                        json.dumps(config),
+                        profile,
+                    ),
+                )
+        return revision, config
 
     @staticmethod
     def describe(ref, decks):
@@ -108,7 +125,7 @@ class DeckRouting:
             return {"deckId": id_, "deckName": by_id[id_]}
 
         if set(global_rules) != set(DEFAULT_DESTINATIONS):
-            raise RoutingError("Configure all four global note-type destinations")
+            raise RoutingError("Configure all global note-type destinations")
         if set(source_rules) - set(sources):
             raise RoutingError("A routing source is no longer available; refresh source files")
         config: dict[str, Any] = {

@@ -6,6 +6,8 @@ import { TranslationEditor } from './TranslationEditor'
 import { ImagePicker } from './ImagePicker'
 import { DikiLookup } from './DikiLookup'
 import { RoutingSettingsDialog } from './RoutingSettings'
+import { hasSelectedVerbForms, VERB_MODEL } from './verbForms'
+import { VerbFormsPreview } from './VerbFormsPreview'
 import { isTypingTarget, moveChoice, navigationDirection } from './keyboard'
 import type {
   Draft,
@@ -808,7 +810,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         })
         if (nextSession.draft.existingNoteId) await loadExistingNote(false)
         if (!nextSession.draft.resolvedWord || !nextSession.draft.groups?.length) await lookupCurrent(nextSession.draft.lookupQuery ?? nextSession.draft.sourceWord ?? nextSession.draft.word)
-        else if (!nextSession.draft.matchingHeadwords || nextSession.draft.dikiImages == null) await lookupCurrent(undefined, undefined, true)
+        else if (!nextSession.draft.matchingHeadwords || nextSession.draft.dikiImages == null || !nextSession.draft.verbFormsVersion) await lookupCurrent(undefined, undefined, true)
       } else {
         await lookupCurrent()
       }
@@ -884,7 +886,9 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         groups: result.groups,
         tags: result.draft?.tags ?? (session?.mode === 'review' ? draft?.tags ?? existing?.tags ?? [] : []),
         existingNoteId: result.existingNoteId,
+        existingModelName: result.existingModelName,
         dikiImages: result.dikiImages,
+        verbFormsVersion: result.verbFormsVersion,
       }
       setDraft(nextDraft)
       setExisting(null)
@@ -1013,7 +1017,14 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
       modelName: override.modelName || config.modelName,
       fieldMapping: override.fieldMapping || config.fieldMapping,
     }
-    return draft?.selectedImage ? {
+    if (draft?.existingModelName === VERB_MODEL && !override?.modelName) {
+      return { ...target, modelName: VERB_MODEL, fieldMapping: { englishField: 'en_word', translationField: 'pl_translation', audioField: 'audio_en', imageField: 'image' } }
+    }
+    if (!draft?.existingNoteId && session?.mode !== 'review' && !override?.modelName &&
+        ['Basic [reverse+audio]', VERB_MODEL].includes(target.modelName) && hasSelectedVerbForms(draft?.groups)) {
+      return { ...target, modelName: VERB_MODEL, fieldMapping: { englishField: 'en_word', translationField: 'pl_translation', audioField: 'audio_en', imageField: 'image' } }
+    }
+    return draft?.selectedImage && target.modelName !== VERB_MODEL ? {
       ...target, modelName: 'Basic [reverse+audio+image]',
       fieldMapping: { englishField: 'en_word', translationField: 'pl_translation', audioField: 'audio_en', imageField: 'image' },
     } : target
@@ -1030,7 +1041,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
     }).then((route) => { if (active) setAutomaticRoute(route) })
       .catch((error) => { if (active) setRoutingError(errorMessage(error)) })
     return () => { active = false }
-  }, [session?.source, config.modelName, draft?.selectedImage?.id, draft?.targetOverride, draft?.existingNoteId])
+  }, [session?.source, config.modelName, draft?.groups, draft?.selectedImage?.id, draft?.targetOverride, draft?.existingNoteId])
 
   async function flushImageDraft() {
     if (!draft?.entryId) throw new Error('Load the current word first.')
@@ -1433,7 +1444,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
                   {!preview ? <button className="button button--secondary" type="button" disabled={!draft || busy} onClick={() => void openOverride()}>Override destination</button> : null}
                   {draft?.targetOverride ? <button className="text-button" type="button" onClick={clearOverride}>Use automatic routing</button> : null}
                 </div> : null}
-                {preview ? <><div className="preview-target-row"><div className="preview-target"><span>{preview.target.routingOrigin ?? 'Target'}: <b>{preview.target.deckName}</b> / {preview.target.modelName}</span></div>{!isDuplicate && session.mode === 'add' ? <button className="button button--secondary preview-target__override" type="button" onClick={() => void openOverride()}>Override destination</button> : null}</div><div className="card-preview"><span className="card-preview__label">{preview.word}</span>{preview.selectedImage?.previewUrl ? <img className="card-preview__image" src={preview.selectedImage.previewUrl} alt="Selected picture in card preview" /> : null}<div className="card-preview__translation" dangerouslySetInnerHTML={{ __html: preview.translationHtml || '<span class="empty-preview">No selected translation</span>' }} /><div className="card-preview__footer"><span>{preview.audioFile}</span><span>{preview.tags.length ? preview.tags.join(', ') : 'No tags'}</span></div></div><div className="field-payload">{Object.entries(preview.fields).map(([field, value]) => <div key={field}><span>{field}</span><code>{value || '(empty)'}</code></div>)}</div></> : <EmptyState title="Preview waits for configuration" text="Choose translations and preview the automatically routed note." />}
+                {preview ? <><div className="preview-target-row"><div className="preview-target"><span>{preview.target.routingOrigin ?? 'Target'}: <b>{preview.target.deckName}</b> / {preview.target.modelName}</span></div>{!isDuplicate && session.mode === 'add' ? <button className="button button--secondary preview-target__override" type="button" onClick={() => void openOverride()}>Override destination</button> : null}</div><div className="card-preview"><span className="card-preview__label">{preview.word}</span><VerbFormsPreview key={preview.word} value={preview.fields.verb_forms} issues={preview.verbFormsIssues} />{preview.selectedImage?.previewUrl ? <img className="card-preview__image" src={preview.selectedImage.previewUrl} alt="Selected picture in card preview" /> : null}<div className="card-preview__translation" dangerouslySetInnerHTML={{ __html: preview.translationHtml || '<span class="empty-preview">No selected translation</span>' }} /><div className="card-preview__footer"><span>{preview.audioFile}</span><span>{preview.tags.length ? preview.tags.join(', ') : 'No tags'}</span></div></div><div className="field-payload">{Object.entries(preview.fields).map(([field, value]) => <div key={field}><span>{field}</span><code>{value || '(empty)'}</code></div>)}</div></> : <EmptyState title="Preview waits for configuration" text="Choose translations and preview the automatically routed note." />}
               </section>
 
               {existing ? <section className="panel duplicate-panel"><div className="panel__heading"><div><p className="eyebrow">EXISTING ANKI NOTE #{existing.noteId}</p><h2>Update in place</h2></div><span className="duplicate-badge">Scheduling safe</span></div>{existing.modelName !== cardTarget.modelName ? <div className="inline-error">This note uses <b>{existing.modelName}</b>. Select that model to update; note-type changes are intentionally blocked.</div> : null}<p className="muted">The English field stays locked. Changed fields will be updated on this existing note instead of creating a replacement.</p><div className="diff-list">{existing.fieldDiff?.length ? existing.fieldDiff.map((difference) => <div className={`diff-row ${difference.changed ? 'diff-row--changed' : ''}`} key={difference.field}><strong>{difference.field}</strong><div><span>Current</span><div className="diff-html" dangerouslySetInnerHTML={{ __html: difference.existing || '<i>(empty)</i>' }} /></div><div><span>Proposed</span><div className="diff-html" dangerouslySetInnerHTML={{ __html: difference.proposed || '<i>(empty)</i>' }} /></div></div>) : Object.entries(existing.fields).map(([field, value]) => <div className="diff-row" key={field}><strong>{field}</strong><div className="diff-html" dangerouslySetInnerHTML={{ __html: value || '<i>(empty)</i>' }} /></div>)}</div></section> : null}

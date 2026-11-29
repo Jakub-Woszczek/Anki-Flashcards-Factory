@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from bs4 import BeautifulSoup, Tag
 
@@ -7,6 +7,7 @@ from external_apis.diki_entries import MatchingHeadword, select_entries
 from external_apis.diki_images import entry_images
 from external_apis.diki_page import DikiPage, english_entries, headwords, inspect_page
 from external_apis.diki_resources import DikiResources, ResourceError
+from external_apis.diki_verb_forms import meaning_sources
 
 
 class SentenceExample(TypedDict):
@@ -17,6 +18,7 @@ class SentenceExample(TypedDict):
 class Meaning(TypedDict):
     translations: list[str]
     examples: list[SentenceExample]
+    source: NotRequired[dict[str, Any]]
 
 
 @dataclass
@@ -104,6 +106,17 @@ class DikiApi:
             if headword not in available:
                 raise ResourceError("That headword is not an English→Polish entry in this response")
         result = resolve_lookup(html, headword if headword is not None else phrase)
+        if isinstance(self.resources, DikiResources) and any(
+            meaning.get("source") for meaning in result.meanings
+        ):
+            from backend.verb_forms import record_issues
+
+            issues = [
+                issue
+                for meaning in result.meanings
+                for issue in meaning.get("source", {}).get("issues", [])
+            ]
+            record_issues(self.resources, phrase, html.encode(), issues, result.meanings)
         if headword is not None and result.word:
             self.resources.retain_headword(phrase, result.word, html)
         return result
@@ -195,6 +208,7 @@ def parse_meanings(html: str, phrase: str) -> list[Meaning]:
 
 def _entry_meanings(entities: list[Tag]) -> list[Meaning]:
     all_meanings = []
+    sources = meaning_sources(entities)
 
     for entity in entities:
         meanings_list = entity.find_all(
@@ -239,6 +253,7 @@ def _entry_meanings(entities: list[Tag]) -> list[Meaning]:
                         {
                             "translations": current_row_meanings,
                             "examples": examples,
+                            **({"source": sources[id(li)]} if id(li) in sources else {}),
                         }
                     )
 

@@ -1,8 +1,9 @@
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from backend.existing_note_coverage import ExistingNoteCoverage
@@ -103,6 +104,16 @@ async def routing_error_handler(_: Request, error: RoutingError):
 @app.get("/backend/routing")
 def routing_settings():
     return service.routing_settings()
+
+
+@app.get("/backend/verb-audio/{key}")
+def verb_audio(key: str):
+    if not re.fullmatch(r"[a-f0-9]{64}", key):
+        raise HTTPException(404, "Recording not found")
+    content = service.diki.resources._cached("@verb-audio:" + key, "audio")
+    if content is None:
+        raise HTTPException(404, "Recording is not cached")
+    return Response(content, media_type="audio/mpeg")
 
 
 @app.put("/backend/routing")

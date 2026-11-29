@@ -43,6 +43,7 @@ from external_apis.diki_transfer import (
     validate_html,
     validate_manifest,
 )
+from external_apis.diki_verb_forms import AUDIO_PREFIX, audio_key
 
 log = logging.getLogger(__name__)
 
@@ -276,8 +277,14 @@ class DownloadService:
                 raise ValueError("Existing-note coverage requests HTML only")
             if audio_plan is not None:
                 validate_audio_plan(audio_plan)
+                if "verbForm" in audio_plan and word != audio_key(audio_plan["urls"]):
+                    raise ValueError("Invalid verb recording identity")
                 if record.get("html") is not None or not record.get("need_audio", True):
                     raise ValueError("Audio-only jobs cannot include HTML or disable audio")
+            if word.startswith(AUDIO_PREFIX) and (
+                audio_plan is None or "verbForm" not in audio_plan
+            ):
+                raise ValueError("Verb recording resources require an explicit form plan")
             if record.get("html"):
                 content = base64.b64decode(record["html"], validate=True)
                 if len(content) > 512 * 1024:
@@ -832,6 +839,7 @@ class DownloadService:
         return {
             "protocol": PROTOCOL,
             "schedulingVersion": 1,
+            "verbFormsVersion": 1,
             "jobs": jobs,
             "readyHtml": {"total": sum(categories.values()), "categories": categories},
             "readyAudioOnly": audio_only,

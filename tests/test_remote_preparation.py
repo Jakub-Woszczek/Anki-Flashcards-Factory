@@ -348,6 +348,7 @@ class TestPreparationCoordinator(RemoteFixture):
 
             client.pull.side_effect = pull
             client.submit.return_value = {"queued": 0}
+            client.submit_verb_audio.return_value = {"queued": 0}
             clients.append(client)
             return client
 
@@ -448,12 +449,17 @@ class TestInventoryAndWindows(TestCase):
         self.assertEqual(len(rows), 2)
 
     def test_one_time_export_uses_contract_types_and_reports_invalid_fields(self):
-        models = ["Basic [reverse+audio]", "Basic [reverse+audio+image]"]
+        models = [
+            "Basic [reverse+audio]",
+            "Basic [reverse+audio+image]",
+            "Basic [reverse+audio+verb_forms]",
+        ]
         values = {
             1: (models[0], "Polish"),
             2: (models[0], "polish"),
             3: (models[1], "Polish"),
             4: (models[1], "<img src=x>"),
+            5: (models[2], "weave"),
         }
         api = Mock(last_error=None)
 
@@ -477,8 +483,8 @@ class TestInventoryAndWindows(TestCase):
 
         api.invoke.side_effect = invoke
         inventory = export_inventory(api)
-        self.assertEqual(inventory["words"], ["Polish", "polish"])
-        self.assertEqual(inventory["checked"], 4)
+        self.assertEqual(inventory["words"], ["Polish", "polish", "weave"])
+        self.assertEqual(inventory["checked"], 5)
         self.assertEqual(inventory["invalidCount"], 1)
         save_inventory(inventory)
         api.reset_mock()

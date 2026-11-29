@@ -81,6 +81,26 @@ silently. Preview and commit share resolution and reject changed-target tokens;
 in-flight save recovery retains the original destination. See
 [routing details, storage, and code map](../features/anki-target-routing.md).
 
+## Verb-form authoring — accepted 2026-11-29
+
+New eligible vocabulary uses `Basic [reverse+audio+verb_forms]`, initially routed
+to `English::9#-verb-forms`. It retains the ordinary model's fields/two directions,
+adding `verb_forms` and optional `image`. Wherever English appears, display
+`en_word`, then main `audio_en`, then the forms, including English-front content inherited via
+`FrontSide`. The optional image accompanies Polish content and retains this model.
+Forms use 70% of the English font size, with bold green tense labels.
+Their complete section starts collapsed behind **past forms** on every side where
+English appears. Form recordings play only when their individual buttons are
+clicked; the main word uses its usual Anki audio.
+Simple shared forms stay compact; any alternatives or dialect difference switches
+the whole field to a bordered grid with a dialect header and both tense rows.
+
+The global/source/one-card routing precedence applies to the new type. Its English
+field remains plain text under the existing parser; normal HTML inventory includes
+the new type. Existing ordinary notes are not converted/moved by authoring; the
+[temporary migration decision](../decisions/0011-verb-form-rollout.md) records the
+owner's future one-time migration. See [verb forms](../features/verb-forms.md).
+
 ## Historical deck context
 
 ### Historical organization — 2026-11-17

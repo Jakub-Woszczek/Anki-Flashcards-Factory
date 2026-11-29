@@ -263,13 +263,16 @@ class WordCompletion:
                 f"Note {note_id} was read back from Anki, but differs from the submitted content: "
                 f"{', '.join(differences)}. Word retained."
             )
-        media = expected.get("imageMedia")
-        if media:
+        media_items = (
+            [expected["imageMedia"]] if expected.get("imageMedia") else []
+        ) + expected.get("verbMedia", [])
+        for media in media_items:
+            media_kind = "image" if media == expected.get("imageMedia") else "verb recording"
             encoded = anki.invoke("retrieveMediaFile", filename=media["filename"])
             if anki.last_error:
                 raise ConfirmationUnavailable(
-                    "the app could not retrieve the saved image (retrieveMediaFile): "
-                    f"{anki.last_error}. Image content could not be verified."
+                    f"the app could not retrieve the saved {media_kind} (retrieveMediaFile): "
+                    f"{anki.last_error}. Media content could not be verified."
                 )
             try:
                 content = (
@@ -282,7 +285,7 @@ class WordCompletion:
                 content = b""
             if hashlib.sha256(content).hexdigest() != media["digest"]:
                 raise VerificationError(
-                    "Saved Anki image differs from the selected image; word retained"
+                    f"Saved Anki {media_kind} differs from the selected {media_kind}; word retained"
                 )
         if "cardDecks" in expected or expected.get("deckName"):
             expected_deck = expected.get("deckName")

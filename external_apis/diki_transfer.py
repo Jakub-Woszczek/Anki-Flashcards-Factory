@@ -11,11 +11,11 @@ from external_apis.diki_api import resolve_lookup
 from external_apis.diki_audio import (
     DISCOVERY_VERSION,
     _recording_url,
-    discover_audio_urls,
     validate_audio_plan,
 )
 from external_apis.diki_page import inspect_page
 from external_apis.diki_resources import normalize_word
+from external_apis.diki_verb_forms import AUDIO_PREFIX, audio_key, validate_plan_source
 
 PROTOCOL = 2
 MAX_ITEMS = 10
@@ -92,8 +92,16 @@ def validate_manifest(envelope):
                 if manifest["protocol"] < 2:
                     raise ValueError("Audio-only transfers require protocol 2")
                 validate_audio_plan(item["audioPlan"])
+                if "verbForm" in item["audioPlan"] and item["word"] != audio_key(
+                    item["audioPlan"]["urls"]
+                ):
+                    raise ValueError("Invalid verb recording resource identity")
                 if item.get("audioDiscoveryVersion") != item["audioPlan"]["discoveryVersion"]:
                     raise ValueError("Audio plan version mismatch")
+            if item["word"].startswith(AUDIO_PREFIX) and (
+                not audio_only or "verbForm" not in item["audioPlan"]
+            ):
+                raise ValueError("Verb recording resources require an explicit form plan")
             resources = item["resources"]
             if not isinstance(resources, list) or not 0 <= len(resources) <= 2:
                 raise ValueError("Invalid resource count")
@@ -153,8 +161,10 @@ def validate_item_content(item, contents):
             raise ValueError(
                 "Audio-only transfer requires the original local HTML; restore it before pulling"
             )
-        if discover_audio_urls(validate_html(html), item["word"]) != plan["urls"]:
-            raise ValueError("Audio-only transfer does not match locally discovered recordings")
+        validate_html(html)
+        validate_plan_source(html, item["word"], plan)
+        if "verbForm" in plan:
+            return
     exact = bool(resolve_lookup(contents["html"].decode("utf-8"), item["word"]).meanings)
     if item["audioState"] == "not_required" and exact:
         raise ValueError("Exact word was incorrectly marked as not requiring audio")

@@ -25,6 +25,13 @@ behavior when the owner chooses an item to work on.
 - **Diki image meaning labels:** Explore associating pictures with meaning IDs
   and displaying Polish sense labels before deciding that UI.
 
+- **Existing-note verb migration:** Once full retained HTML coverage is available,
+  scope the one-time conversion of eligible existing vocabulary to the verb-form
+  model/deck. See the [temporary rollout decision](decisions/0011-verb-form-rollout.md),
+  which should be deleted after the migration is completed.
+- **Ambiguous verb meanings:** Decide how to represent selections spanning conflicting
+  conjugations and historical translations whose source meaning cannot be recovered.
+
 ## Maintenance
 
 Keep only pending thoughts here. When work is completed, document the implemented

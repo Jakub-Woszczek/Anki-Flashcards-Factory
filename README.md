@@ -23,6 +23,12 @@ Wyszukiwarki wymagaja odpowiednio `UNSPLASH_ACCESS_KEY` i `PIXABAY_API_KEY` w `.
 Wybrany obrazek jest zapisywany dopiero razem z notatka, w granicach 800 × 800 px.
 Szczegoly: [Optional image authoring](docs/features/image-authoring.md).
 
+Formy czasownikow z Diki trafiaja do pola `verb_forms`, z osobnym typem
+`Basic [reverse+audio+verb_forms]` i domyslnym deckiem `English::9#-verb-forms`.
+Sa ukryte pod linkiem **past forms**, pod slowem i jego glownym audio.
+Kazda forma moze miec lokalne audio (British-first), odtwarzane tylko po kliknieciu.
+Szczegoly, jednorazowy setup i raport cache: [Verb forms](docs/features/verb-forms.md).
+
 ## Instalacja
 
 ```bash

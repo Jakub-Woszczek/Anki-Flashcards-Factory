@@ -13,11 +13,16 @@ from backend.image_workflow import ImageWorkflow
 from backend.note_index import NotesDatabase
 from backend.routing import NORMAL_MAPPING, NORMAL_MODEL, DeckRouting, RoutingError
 from backend.storage import SessionStore, SourceChanged
+from backend.verb_forms import MAPPING as VERB_MAPPING
+from backend.verb_forms import MODEL as VERB_MODEL
+from backend.verb_forms import selected_forms
 from backend.word_completion import VerificationError, WordCompletion
 from external_apis.anki_connect import AnkiConnect
 from external_apis.diki_api import DikiApi
 from external_apis.diki_entries import MatchingHeadword
 from external_apis.diki_resources import ResourceError
+from external_apis.diki_verb_forms import form_audio_html, render_forms, restore_sources
+from external_apis.diki_verb_forms import select_forms as draft_forms
 from external_apis.gemini_api import GeminiBot
 
 if TYPE_CHECKING:
@@ -118,11 +123,19 @@ class FactoryService(ImageWorkflow):
             return self._sync_locked()
 
     @staticmethod
-    def _translation_groups(translations: list[list[str]]) -> list[list[dict[str, Any]]]:
+    def _translation_groups(
+        translations: list[list[str]], meanings=None
+    ) -> list[list[dict[str, Any]]]:
         groups = []
-        for group in translations:
+        for index, group in enumerate(translations):
+            source = meanings[index].get("source") if meanings else None
             items = [
-                {"original": translation, "value": translation, "selected": False}
+                {
+                    "original": translation,
+                    "value": translation,
+                    "selected": False,
+                    **({"source": source} if source else {}),
+                }
                 for translation in group
             ]
             items.append({"original": "<br>", "value": "<br>", "selected": False, "isBreak": True})
@@ -346,11 +359,13 @@ class FactoryService(ImageWorkflow):
             "lookupQuery": query,
             "caseSensitive": result.case_sensitive,
             "matchingHeadwords": result.matching_headwords,
-            "groups": previous.get("groups", [])
+            "groups": restore_sources(previous.get("groups", []), result.meanings)
             if preserve_draft
-            else self._translation_groups(result.translations),
+            else self._translation_groups(result.translations, result.meanings),
+            "verbFormsVersion": 1,
             "tags": previous.get("tags", []) if preserve_draft else [],
             "existingNoteId": existing_note_id,
+            "existingModelName": self._existing_verb_model(existing_note_id, result.meanings),
             "dikiImages": getattr(result, "images", []),
         }
         if existing_note_id:
@@ -364,9 +379,11 @@ class FactoryService(ImageWorkflow):
             "caseSensitive": result.case_sensitive,
             "exactMatch": bool(result.meanings),
             "groups": draft["groups"],
+            "verbFormsVersion": 1,
             "suggestions": result.suggestions,
             **self._lookup_classification(result, query),
             "existingNoteId": existing_note_id,
+            "existingModelName": draft["existingModelName"],
             "draft": draft if preserve_draft else None,
             "dikiImages": draft["dikiImages"],
         }
@@ -406,6 +423,7 @@ class FactoryService(ImageWorkflow):
                 "caseSensitive",
                 "matchingHeadwords",
                 "existingNoteId",
+                "existingModelName",
             ):
                 draft[key] = previous.get(key)
         return self.sessions.replace_current_draft(session_id, draft, session["current"]["id"])
@@ -426,12 +444,28 @@ class FactoryService(ImageWorkflow):
                 override.get("deckId") or override.get("deckName") or override.get("modelName")
             ),
         }
+        if draft.get("existingModelName") == VERB_MODEL and not override.get("modelName"):
+            target.update(modelName=VERB_MODEL, fieldMapping=dict(VERB_MAPPING))
+        forms, _ = draft_forms(draft.get("groups", []))
+        if (
+            not draft.get("existingNoteId")
+            and session.get("mode") != "review"
+            and (
+                not override.get("modelName")
+                and target["modelName"] in {NORMAL_MODEL, VERB_MODEL}
+                and forms
+            )
+        ):
+            target.update(modelName=VERB_MODEL, fieldMapping=dict(VERB_MAPPING))
         if draft.get("selectedImage"):
             from external_apis.image_resources import IMAGE_MAPPING, IMAGE_MODEL
 
             if draft.get("existingNoteId") or session.get("mode") == "review":
                 raise ServiceError("Image-note conversion is only available for new notes", 409)
-            target.update(modelName=IMAGE_MODEL, fieldMapping=dict(IMAGE_MAPPING), isOverride=True)
+            if target["modelName"] != VERB_MODEL:
+                target.update(
+                    modelName=IMAGE_MODEL, fieldMapping=dict(IMAGE_MAPPING), isOverride=True
+                )
         return target
 
     def _creation_target(self, session, draft, token=None):
@@ -476,7 +510,8 @@ class FactoryService(ImageWorkflow):
         *,
         include_audio: bool = True,
     ) -> tuple[dict[str, str], str, list[list[str]]]:
-        mapping = self._card_target(session, draft)["fieldMapping"]
+        target = self._card_target(session, draft)
+        mapping = target["fieldMapping"]
         english_field = mapping.get("englishField")
         translation_field = mapping.get("translationField")
         audio_field = mapping.get("audioField")
@@ -496,7 +531,49 @@ class FactoryService(ImageWorkflow):
             fields[audio_field] = f"[sound:{self._audio_filename(word)}]" if include_audio else ""
         if draft.get("selectedImage"):
             fields["image"] = self.image_resources().media_html(draft["selectedImage"], word)
+        if target["modelName"] == VERB_MODEL:
+            forms, _ = selected_forms(self.diki, draft)
+            fields["verb_forms"] = render_forms(forms, self._form_audio_reference)
         return fields, translation_html, selected_groups
+
+    def _form_audio_reference(self, urls):
+        if not isinstance(self.diki, DikiApi):
+            return ""
+        cached = self.diki.resources.cached_form_audio(urls)
+        return " " + form_audio_html(self._form_audio_filename(cached[0])) if cached else ""
+
+    def _existing_verb_model(self, note_id, meanings):
+        if note_id and any(meaning.get("source") for meaning in meanings):
+            note = self.anki.get_note(note_id)
+            if note and note.get("modelName") == VERB_MODEL:
+                return VERB_MODEL
+        return None
+
+    @staticmethod
+    def _form_audio_filename(key):
+        return "verb-" + key.split(":", 1)[1] + ".mp3"
+
+    def _store_form_audio(self, forms):
+        media = {}
+
+        def store(urls):
+            cached = self.diki.resources.cached_form_audio(urls)
+            if cached is None:
+                return ""
+            key, content = cached
+            filename = self._form_audio_filename(key)
+            if filename not in media:
+                stored = self.anki.store_media_file(filename, content)
+                if stored != filename or self.anki.last_error:
+                    return ""
+                media[filename] = {
+                    "filename": filename,
+                    "digest": hashlib.sha256(content).hexdigest(),
+                    "size": len(content),
+                }
+            return " " + form_audio_html(filename)
+
+        return render_forms(forms, store), list(media.values())
 
     def _validate_schema(self, target: dict[str, Any], fields: dict[str, str]):
         if not target["modelName"]:
@@ -532,6 +609,7 @@ class FactoryService(ImageWorkflow):
             "translationHtml": translation_html,
             "selectedGroups": selected_groups,
             "fields": fields,
+            "verbFormsIssues": selected_forms(self.diki, draft)[1],
             "tags": draft.get("tags", []),
             "audioFile": self._audio_filename(self._draft_word(draft, session["current"])),
             "target": target,
@@ -640,6 +718,7 @@ class FactoryService(ImageWorkflow):
         case_sensitive: bool = False,
         matching_headwords: list[MatchingHeadword] | None = None,
         image_selection: dict | None = None,
+        verb_forms: list[dict] | None = None,
     ) -> dict[str, Any]:
         english_field = target["fieldMapping"].get("englishField")
         if (
@@ -656,6 +735,9 @@ class FactoryService(ImageWorkflow):
             "removeTags": sorted(remove_tags),
             "action": action,
         }
+        if verb_forms is not None:
+            intent["fields"] = {**fields, "verb_forms": render_forms(verb_forms)}
+            intent["verbForms"] = verb_forms
         if matching_headwords:
             intent["matchingHeadwords"] = matching_headwords
             intent["existingNoteId"] = existing_note_id
@@ -716,6 +798,7 @@ class FactoryService(ImageWorkflow):
                     case_sensitive,
                     matching_headwords,
                     image_selection,
+                    verb_forms,
                 )
         except (VerificationError, OSError, sqlite3.Error) as error:
             raise ServiceError(f"Save not confirmed; word retained. {error}", 503) from error
@@ -754,8 +837,17 @@ class FactoryService(ImageWorkflow):
         case_sensitive=False,
         matching_headwords=None,
         image_selection=None,
+        verb_forms=None,
     ):
         image_media = None
+        verb_media = []
+        if verb_forms is not None:
+            expected_profile = self.completions.get(save_id)["profile"]
+            if self.completions.profile(self.anki) != expected_profile:
+                raise VerificationError("Anki profile changed before verb audio storage")
+            fields["verb_forms"], verb_media = self._store_form_audio(verb_forms)
+            if self.completions.profile(self.anki) != expected_profile:
+                raise VerificationError("Anki profile changed during verb audio storage")
         if image_selection:
             expected_profile = self.completions.get(save_id)["profile"]
             if self.completions.profile(self.anki) != expected_profile:
@@ -818,6 +910,8 @@ class FactoryService(ImageWorkflow):
                 expected["deckId"] = target["deckId"]
             if image_media:
                 expected["imageMedia"] = image_media
+            if verb_media:
+                expected["verbMedia"] = verb_media
             self.completions.expect(save_id, expected)
             try:
                 DeckRouting.validate_target(self.anki, target)
@@ -884,6 +978,8 @@ class FactoryService(ImageWorkflow):
                 "removeTags": sorted(set(remove_tags) - set(tags)),
                 "sourceEntry": source_entry,
             }
+            if verb_media:
+                expected["verbMedia"] = verb_media
             self.completions.submitted(save_id, existing_note_id, expected)
             self._validate_source_entry(source_entry)
             self.anki.update_note_fields(existing_note_id, update_fields)
@@ -1023,6 +1119,7 @@ class FactoryService(ImageWorkflow):
             bool(draft.get("caseSensitive")),
             matching_headwords,
             draft.get("selectedImage"),
+            selected_forms(self.diki, draft)[0] if target["modelName"] == VERB_MODEL else None,
         )
         return self._complete_source(session, result)
 
@@ -1300,10 +1397,12 @@ class FactoryService(ImageWorkflow):
             "resolvedWord": result.word,
             "caseSensitive": result.case_sensitive,
             "exactMatch": bool(result.meanings),
-            "groups": self._translation_groups(result.translations),
+            "groups": self._translation_groups(result.translations, result.meanings),
+            "verbFormsVersion": 1,
             "suggestions": result.suggestions,
             **self._lookup_classification(result, query),
             "existingNoteId": existing_note_id,
+            "existingModelName": self._existing_verb_model(existing_note_id, result.meanings),
         }
 
     def review_item_existing_note(
@@ -1373,6 +1472,7 @@ class FactoryService(ImageWorkflow):
             "translationHtml": translation_html,
             "selectedGroups": selected_groups,
             "fields": fields,
+            "verbFormsIssues": selected_forms(self.diki, draft)[1],
             "tags": draft.get("tags", []),
             "audioFile": self._audio_filename(word),
             "target": target,
@@ -1420,4 +1520,7 @@ class FactoryService(ImageWorkflow):
             card_id,
             case_sensitive=bool(draft.get("caseSensitive")),
             matching_headwords=self._verified_matching_headwords(draft),
+            verb_forms=selected_forms(self.diki, draft)[0]
+            if target["modelName"] == VERB_MODEL
+            else None,
         )

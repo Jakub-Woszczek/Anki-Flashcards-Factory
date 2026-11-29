@@ -65,7 +65,9 @@ Use a combined build/deploy service or a deployment service with this image:
    Personal `.env`, word lists, cache, Anki data, and application databases are
    excluded. The worker fetches directly from Diki; it does not use the retired
    Cloudflare relay. The shared path helper and `python-dotenv` are included as
-   import dependencies; the server uses its explicit `/data` root.
+   import dependencies; the server uses its explicit `/data` root. The image
+   includes the shared image/verb-form parser modules and checks the worker's
+   imports during the build without starting it or requiring runtime secrets.
 2. Choose the smallest account-eligible compute plan with sufficient memory.
    `nf-compute-20` (0.2 vCPU / 512 MiB) is a starting candidate, **not a verified
    free entitlement or a measured memory guarantee**. Check metrics before

@@ -3,9 +3,17 @@ export type Translation = {
   value: string
   selected: boolean
   isBreak?: boolean
+  source?: {
+    id: string
+    entry: string
+    partOfSpeech: string
+    forms: Array<{ text: string; tense: string; dialect: string; urls: string[] }>
+    issues: string[]
+  }
 }
 
 export type Draft = {
+  verbFormsVersion?: number
   dikiImages?: string[]
   selectedImage?: ImageCandidate | null
   matchingHeadwords?: { word: string; caseSensitive: boolean }[]
@@ -19,6 +27,7 @@ export type Draft = {
   tags?: string[]
   flag?: number
   existingNoteId?: number | null
+  existingModelName?: string | null
   targetOverride?: TargetOverride
 }
 
@@ -108,6 +117,8 @@ export type Status = {
 }
 
 export type LookupResult = {
+  existingModelName?: string | null
+  verbFormsVersion?: number
   dikiImages?: string[]
   matchingHeadwords?: { word: string; caseSensitive: boolean }[]
   draft?: Draft | null
@@ -127,6 +138,7 @@ export type LookupResult = {
 }
 
 export type Preview = {
+  verbFormsIssues?: string[]
   selectedImage?: ImageCandidate | null
   word: string
   translationHtml: string

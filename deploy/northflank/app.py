@@ -16,11 +16,18 @@ from external_apis.diki_audio import MAX_AUDIO_URLS
 from external_apis.diki_transfer import PROTOCOL
 
 
+class VerbFormContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: StrictStr = Field(min_length=1, max_length=500)
+    text: StrictStr = Field(min_length=1, max_length=500)
+
+
 class AudioPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
     htmlDigest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
     urls: list[StrictStr] = Field(min_length=1, max_length=MAX_AUDIO_URLS)
     discoveryVersion: StrictInt
+    verbForm: VerbFormContext | None = None
 
 
 class Job(BaseModel):
@@ -132,7 +139,7 @@ def create_app(service, *, run_worker=True):
     def submit(body: Submit):
         try:
             return service.submit(
-                [item.model_dump() for item in body.items],
+                [item.model_dump(exclude_none=True) for item in body.items],
                 redownload=body.redownload,
                 retry_failed=body.retry_failed,
             )

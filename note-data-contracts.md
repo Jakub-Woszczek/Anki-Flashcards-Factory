@@ -24,16 +24,17 @@ rewriting content. Contract development is incremental, one field at a time.
 
 - `Basic [reverse+audio]`
 - `Basic [reverse+audio+image]`
+- `Basic [reverse+audio+verb_forms]` (same plain-text `en_word` rules; added 2026-11-29)
 
 Excluded from all contract work, parsing and auditing:
 
 - `Basic dikiMiss [+image]`
 - `TEMP Image recall`
 
-The parser's `NOTE_TYPES` allow-list includes only the two types above.
+The parser's `NOTE_TYPES` allow-list includes only the three types above.
 Only `en_word` is defined so far; other fields have no contract yet.
 
-## Version 3: `en_word` (both included note types)
+## Version 3: `en_word` (all included note types)
 
 **Meaning:** One English word or phrase, stored as plain text.
 

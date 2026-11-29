@@ -1,6 +1,6 @@
 # Feature map and specification coverage
 
-Last updated: 2026-11-29.
+Last updated: 2026-11-30.
 
 This is a living capability inventory. "Present" means observed in code or live
 Anki where noted, not that every path meets its intended contract or was freshly
@@ -24,6 +24,7 @@ tested. Specification status and implementation status are separate.
 | Node connection status | See whether the remote API is reachable and authenticated | Header status button checks on appearance/click, with independent short-timeout status requests and no dictionary fetching. [Details](features/remote-downloads.md#node-connection-indicator) |
 | Separate code/data storage | Keep mutable vocabulary, resources, and recovery data out of code commits | Implemented: one required `ANKI_FACTORY_DATA_DIR`; durable data including HTML/MP3 and SQLite is versioned separately. [Layout and migration](features/data-storage.md) |
 | Pronunciation audio | Obtain relevant-word audio; either dialect acceptable | Present. British-first is historical fallback, not a hard preference. [Diki contract](contracts/diki.md#pronunciation-audio) |
+| Verb forms | Add meaning-appropriate past forms with individual pronunciation audio | Implemented: collapsed **past forms** with click-to-play audio, compact simple forms or a three-row dialect grid, a dedicated two-direction note type/deck, optional pictures, remote preparation, and diagnostics. [Feature](features/verb-forms.md), [temporary migration decision](decisions/0011-verb-form-rollout.md) |
 | Field-contract audit | Incrementally establish predictable stored content for future refinement | Present; only `en_word` syntax currently defined/audited. [Field contracts](../note-data-contracts.md) |
 | Image candidate marking | Mark words that might later suit image cards | Present as `IMAGE`; partial evaluation coverage. Optional new-note authoring is implemented; existing-note migration is deferred |
 | Experimental image search | Compare real image-note vocabulary across image providers and query strategies | Read-only unseen-note sampling; Unsplash/Pixabay with five results per search; direct versus local-Llama queries; shared quota guards, cached Markdown, and one-note-per-page Typst PDF grid. Historical four-provider run retained. [Experiment](features/image-search-benchmark.md) |
@@ -47,6 +48,9 @@ Contracts and ADRs retain ownership of detailed rules and decisions.
 
 | Completed | Change | Documentation |
 | --- | --- | --- |
+| 2026-11-30 | Included the shared image/verb-form parser modules in the worker image and added a build-time import check; verified Linux/amd64 startup locally | [Worker image import coverage](features/remote-downloads.md#worker-image-import-coverage--2026-11-30) |
+| 2026-11-29 | Made the approved collapsed **past forms** reveal and manual form-audio controls the authoring default after the `shrink` test-note trial | [Collapsed forms](features/verb-forms.md#collapsed-past-forms-and-manual-pronunciation) |
+| 2026-11-29 | Added meaning-linked verb-form authoring, dedicated model/routing, cached per-form recordings, remote preparation, and edge-case reporting | [Verb forms](features/verb-forms.md) |
 | 2026-11-29 | Removed the completed root implementation plan and replaced its references with maintained feature documentation | [Implementation-plan retirement](features/maintenance-and-tooling.md#completed-implementation-plan-retirement) |
 | 2026-11-29 | Added editable global and per-source note-type routing, preserved one-card overrides, and defaulted custom cards to the Diki-missing type/destination | [Routing behavior, obsolete-name audit, and code map](features/anki-target-routing.md) |
 | 2026-11-29 | Consolidated historical Anki batches into the owner's numbered/renamed decks and deleted 28 verified-empty source decks, preserving 4,269 cards and 2,366 notes | [Collection migration](features/maintenance-and-tooling.md#collection-deck-consolidation--2026-11-29), [current deck mapping](contracts/anki.md#current-organization--2026-11-29) |

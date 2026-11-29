@@ -268,7 +268,18 @@ class DikiResources:
                 "SELECT digest FROM resources WHERE word=? AND kind='html'", (word,)
             ).fetchone()
         return (
-            self._resource_view(row, failure, discovery, html[0] if html else None) if row else None
+            self._resource_view(
+                row,
+                failure,
+                discovery,
+                html[0]
+                if html
+                else discovery["html_digest"]
+                if discovery and word.startswith("@verb-audio:")
+                else None,
+            )
+            if row
+            else None
         )
 
     def path(self, word, kind):
@@ -717,6 +728,18 @@ class DikiResources:
 
     def _audio_matches(self, word):
         """Old lowercase caches may contain a recording from the other homograph."""
+        if word.startswith("@verb-audio:"):
+            from external_apis.diki_verb_forms import audio_key
+
+            with self.db() as db:
+                plan = db.execute(
+                    "SELECT urls FROM audio_discovery WHERE word=?", (word,)
+                ).fetchone()
+            urls = json.loads(plan[0]) if plan else []
+            return (
+                audio_key(urls) == word
+                and (self.metadata(word, "audio") or {}).get("source") in urls
+            )
         content = self._cached(word, "html")
         if content is None:
             return False
@@ -925,6 +948,63 @@ class DikiResources:
                 }
         return self._fetch(word, "audio", False, audio_plan=plan)
 
+    def record_plan_no_audio(self, word, instruction):
+        """Persist a negative form result bound to the original plan, not headword HTML."""
+        validate_audio_plan(instruction)
+        with self.db() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO audio_discovery VALUES (?,?,?,?,1)",
+                (
+                    word,
+                    instruction["discoveryVersion"],
+                    instruction["htmlDigest"],
+                    json.dumps(instruction["urls"]),
+                ),
+            )
+            db.execute(
+                "INSERT OR IGNORE INTO resources(word,kind,state) VALUES (?,'audio','no_audio')",
+                (word,),
+            )
+
+    def cached_form_audio(self, urls):
+        from external_apis.diki_verb_forms import audio_key
+
+        key = audio_key(urls)
+        content = self._cached(key, "audio")
+        row = self.metadata(key, "audio") or {}
+        return (key, content) if content is not None and row.get("source") in urls else None
+
+    def reuse_form_recording(self, instruction):
+        """Reuse a verified cached source URL, including an existing headword recording."""
+        from external_apis.diki_verb_forms import audio_key
+
+        validate_audio_plan(instruction)
+        key = audio_key(instruction["urls"])
+        with file_lock(self.root / "cache.lock"):
+            for url in instruction["urls"]:
+                with self.db() as db:
+                    rows = db.execute(
+                        "SELECT word FROM resources WHERE kind='audio' AND source=? AND digest IS NOT NULL",
+                        (url,),
+                    ).fetchall()
+                for row in rows:
+                    content = self._read_cached(row["word"], "audio")
+                    if content is None:
+                        continue
+                    self._save_locked(key, "audio", content, 200, url, False)
+                    with self.db() as db:
+                        db.execute(
+                            "INSERT OR REPLACE INTO audio_discovery VALUES (?,?,?,?,0)",
+                            (
+                                key,
+                                instruction["discoveryVersion"],
+                                instruction["htmlDigest"],
+                                json.dumps(instruction["urls"]),
+                            ),
+                        )
+                    return True
+        return False
+
     def snapshot(self, *, profile=None, progress=None):
         """Local metadata only; missing/truncated files never count as downloaded."""
         with self.db() as db:
@@ -947,7 +1027,12 @@ class DikiResources:
                 row,
                 failures.get((row["word"], row["kind"])),
                 discoveries.get(row["word"]),
-                html_digests.get(row["word"]),
+                html_digests.get(row["word"])
+                or (
+                    discoveries.get(row["word"], {}).get("html_digest")
+                    if row["word"].startswith("@verb-audio:")
+                    else None
+                ),
             )
             if row["digest"]:
                 content = b""

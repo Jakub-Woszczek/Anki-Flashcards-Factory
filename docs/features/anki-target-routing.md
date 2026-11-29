@@ -7,7 +7,7 @@ owns the routing precedence and existing-note preservation rules.
 ## Home-screen settings
 
 **Default routing** on the home screen opens an editable dialog in the same tab.
-It contains four global note-type destinations and per-source overrides for each
+It contains five global note-type destinations and per-source overrides for each
 type. Deck dropdowns use live Anki deck names. **Save routing** persists changes;
 Close/Escape cancels unsaved edits. **Refresh decks and settings** reloads both,
 so refresh also discards unsaved edits. The dialog supports narrow screens and
@@ -22,6 +22,7 @@ existing Anki deck IDs:
 | `Basic [reverse+audio+image]` | `English::6#-wiht-picture` |
 | `TEMP Image recall` | `English::5#-image-recall` |
 | `Basic dikiMiss [+image]` | `English::Diki_missing` |
+| `Basic [reverse+audio+verb_forms]` | `English::9#-verb-forms` |
 
 These names are bootstrap defaults, not ongoing hardcoded routing. Settings are
 editable and scoped to the active Anki profile. No deck is created by routing.
@@ -31,7 +32,7 @@ does not silently bind it.
 
 ## Per-source rules and inheritance
 
-Every discovered vocabulary source has a row for each of the four note types.
+Every discovered vocabulary source has a row for each of the five note types.
 **Use global default** means there is no source override for that type. Source
 identity is its exact relative path under the configured words directory, the
 same identity used by the source workspace.
@@ -50,9 +51,11 @@ Note-type/field configuration remains available when a workspace needs it.
 
 ## Effective target and overrides
 
-The backend first determines the effective note type. Selecting a prepared picture
-switches a new note to `Basic [reverse+audio+image]`; removing it restores the
-ordinary effective type. The destination for that type is then resolved as:
+The backend first determines the effective note type. Selected original verb
+meanings with Diki form blocks use `Basic [reverse+audio+verb_forms]`, which also
+supports optional pictures. Otherwise selecting a prepared picture switches a new
+note to `Basic [reverse+audio+image]`; removing it restores the ordinary effective
+type. Explicit model overrides remain available. The destination is then resolved as:
 
 1. Explicit one-card deck override.
 2. Source-specific rule for that note type.

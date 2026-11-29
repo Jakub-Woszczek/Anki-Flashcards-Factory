@@ -133,6 +133,14 @@ class RemotePreparation:
         result = client.submit(words, resources, priority="buffer", remember=True)
         queued = result["queued"]
         self._update(queued=self.status()["queued"] + queued)
+        try:
+            form_result = client.submit_verb_audio(words, resources, remember=True)
+            self._update(queued=self.status()["queued"] + form_result["queued"])
+        except RemoteStopped:
+            raise
+        except RemoteError as error:
+            # An older worker can continue filling HTML coverage during rollout.
+            errors.append(str(error))
         inventory = self.inventory_loader()
         self._update(
             coverageAvailable=inventory.get("available", True),

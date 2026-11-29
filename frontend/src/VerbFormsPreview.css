@@ -1,0 +1,68 @@
+.verb-forms-preview {
+  font-size: calc(1.35rem * 0.7);
+  line-height: 1.4;
+  padding: 8px 15px;
+}
+
+.verb-forms-preview .verb-form-label {
+  font-weight: 700;
+  color: #228b22;
+}
+
+.verb-forms-preview .verb-forms-hint > summary {
+  color: #228b22;
+  cursor: pointer;
+}
+
+.verb-forms-preview .verb-forms-hint-content {
+  margin-top: 0.5em;
+}
+
+.verb-forms-preview .verb-form-player audio {
+  display: none;
+}
+
+.verb-forms-preview .verb-form-play {
+  font: inherit;
+  line-height: 1;
+  width: 1.6em;
+  height: 1.6em;
+  padding: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: transparent;
+  color: #228b22;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.verb-forms-preview .verb-forms-grid {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  max-width: 34em;
+  margin: 0 auto;
+  font-size: inherit;
+  text-align: left;
+}
+
+.verb-forms-preview .verb-forms-grid th,
+.verb-forms-preview .verb-forms-grid td {
+  border: 1px solid #b9c9be;
+  padding: 0.45em 0.6em;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.verb-forms-preview .verb-forms-grid th:first-child {
+  width: 27%;
+}
+
+.verb-forms-preview .verb-forms-grid thead th {
+  background: rgba(34, 139, 34, 0.07);
+  text-align: center;
+}
+
+.verb-forms-preview .verb-form-variant {
+  display: block;
+}

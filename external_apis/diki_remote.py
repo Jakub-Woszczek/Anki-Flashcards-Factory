@@ -22,6 +22,7 @@ from external_apis.diki_transfer import (
     validate_item_content,
     validate_manifest,
 )
+from external_apis.diki_verb_forms import audio_key, recording_plans, validate_plan_source
 
 
 class RemoteError(Exception):
@@ -318,19 +319,97 @@ class RemoteDownloads:
                     raise RemoteError("Local audio discovery changed; rerun to resume")
                 db.execute("DELETE FROM resource_failures WHERE word=? AND kind='audio'", (word,))
 
+    def submit_verb_audio(self, words, resources, *, remember=True):
+        """Independent URL-addressed form goals; never look up an inflection as a word."""
+        records = {}
+        with resources.db() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS remote_submissions (
+                origin TEXT NOT NULL, goal TEXT NOT NULL, PRIMARY KEY(origin,goal))""")
+        for query in dict.fromkeys(words):
+            self._check_stop()
+            content = resources._cached(query, "html")
+            if content is None:
+                continue
+            for plan in recording_plans(content, query):
+                key = audio_key(plan["urls"])
+                row = resources.metadata(key, "audio") or {}
+                if resources.cached_form_audio(plan["urls"]) or row.get("state") == "no_audio":
+                    continue
+                if resources.reuse_form_recording(plan):
+                    continue
+                records.setdefault(
+                    key, {"word": key, "need_audio": True, "priority": "buffer", "audio_plan": plan}
+                )
+        if not records:
+            return {"queued": 0, "alreadyKnown": 0}
+        status = self.status()
+        if not isinstance(status, dict) or status.get("verbFormsVersion") != 1:
+            raise RemoteError("Update the remote worker to enable verb-form recording preparation")
+        origin = hashlib.sha256(self.url.encode()).hexdigest()
+        with resources.db() as db:
+            accepted = (
+                {
+                    row[0]
+                    for row in db.execute(
+                        "SELECT goal FROM remote_submissions WHERE origin=?", (origin,)
+                    )
+                }
+                if remember
+                else set()
+            )
+        fresh = [
+            record
+            for record in records.values()
+            if hashlib.sha256(canonical(record)).hexdigest() not in accepted
+        ]
+        queued = known = 0
+        batches: list[list[dict]] = []
+        for record in fresh:
+            if (
+                not batches
+                or len(batches[-1]) >= 100
+                or len(canonical({"items": [*batches[-1], record]})) > 1500000
+            ):
+                batches.append([])
+            batches[-1].append(record)
+        for batch in batches:
+            result = self._json("POST", "/v1/jobs", json={"items": batch})
+            if not isinstance(result, dict) or any(
+                type(result.get(k)) is not int for k in ("queued", "alreadyKnown")
+            ):
+                raise RemoteError("Invalid verb recording submission receipt")
+            if (
+                result["queued"] < 0
+                or result["alreadyKnown"] < 0
+                or result["queued"] + result["alreadyKnown"] != len(batch)
+            ):
+                raise RemoteError("Invalid verb recording submission totals")
+            queued += result["queued"]
+            known += result["alreadyKnown"]
+            if remember:
+                with resources.db() as db:
+                    db.executemany(
+                        "INSERT OR IGNORE INTO remote_submissions VALUES (?,?)",
+                        [
+                            (origin, hashlib.sha256(canonical(record)).hexdigest())
+                            for record in batch
+                        ],
+                    )
+        return {"queued": queued, "alreadyKnown": known}
+
     def _local_context(self, item, contents, resources):
         if "audioPlan" in item:
-            contents["html"] = resources._cached(item["word"], "html")
+            plan = item["audioPlan"]
+            query = plan.get("verbForm", {}).get("query", item["word"])
+            contents["html"] = resources._cached(query, "html")
             # Check before transferring MP3 bytes, not only after importing them.
             html = contents["html"]
             if html is None or hashlib.sha256(html).hexdigest() != item["audioPlan"]["htmlDigest"]:
                 raise RemoteError(
                     "Audio-only transfer requires the original local HTML; restore it before pulling"
                 )
-            if discover_audio_urls(validate_html(html), item["word"]) != item["audioPlan"]["urls"]:
-                raise RemoteError(
-                    "Audio-only transfer does not match locally discovered recordings"
-                )
+            validate_html(html)
+            validate_plan_source(html, item["word"], plan)
         return contents
 
     def _contents(self, item, artifact, journal, resources, transfer_id):
@@ -366,6 +445,36 @@ class RemoteDownloads:
 
     def _import(self, item, contents, resources):
         word = item["word"]
+        if "verbForm" in item.get("audioPlan", {}):
+            plan = item["audioPlan"]
+            self._local_context(item, {}, resources)
+            with file_lock(resources.root / "cache.lock"):
+                existing = resources._read_cached(word, "audio")
+                row = resources.metadata(word, "audio") or {}
+                preserve = (
+                    self.preserve_existing
+                    and existing is not None
+                    and row.get("source") in plan["urls"]
+                )
+                if item["audioState"] == "ready" and not preserve:
+                    artifact = item["resources"][0]
+                    resources._save_locked(
+                        word, "audio", contents["audio"], 200, artifact["source"], False
+                    )
+                with resources.db() as db:
+                    db.execute(
+                        "INSERT OR REPLACE INTO audio_discovery VALUES (?,?,?,?,?)",
+                        (
+                            word,
+                            plan["discoveryVersion"],
+                            plan["htmlDigest"],
+                            json.dumps(plan["urls"]),
+                            int(item["audioState"] == "no_audio"),
+                        ),
+                    )
+                if item["audioState"] == "no_audio" and existing is None:
+                    resources.record_plan_no_audio(word, plan)
+            return
         if self.preserve_existing:
             self._merge_existing(item, contents, resources)
             return
@@ -426,6 +535,18 @@ class RemoteDownloads:
         outcomes = []
         for item, original in zip(manifest["items"], all_contents, strict=True):
             word = item["word"]
+            if "verbForm" in item.get("audioPlan", {}):
+                self._local_context(item, {}, resources)
+                row = resources.metadata(word, "audio") or {}
+                audio = resources._cached(word, "audio")
+                if item["audioState"] == "ready":
+                    if audio is None or row.get("source") not in item["audioPlan"]["urls"]:
+                        raise RemoteError("Imported verb recording is not durably available")
+                    validate_artifact(row, audio, word)
+                elif audio is None and row.get("state") != "no_audio":
+                    raise RemoteError("Imported verb no-audio receipt is not durably available")
+                outcomes.append({"word": word, "audioDigest": row.get("digest")})
+                continue
             with file_lock(resources.root / "cache.lock"):
                 html = resources._read_cached(word, "html")
                 if html is None:
