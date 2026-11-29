@@ -68,7 +68,11 @@ documentation and remove it from `docs/todo.md`; do not maintain a second root
 todo list or a completed section in the pending list. Contracts and ADRs retain
 their authority over detailed rules and decisions.
 
-Earlier `MIGRATION.md`, `plan.md`, and `research.md` provide historical context and
+Implementation plans are temporary working documents. Once enduring behavior,
+decisions, and verification are recorded in the maintained docs, remove the
+completed step-by-step plan and update its references.
+
+Earlier `MIGRATION.md` and `research.md` provide historical context and
 may describe superseded behavior. Raise conflicts rather than treating old plans
 or current code as automatic approval of requirements.
 

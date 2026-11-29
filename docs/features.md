@@ -47,6 +47,7 @@ Contracts and ADRs retain ownership of detailed rules and decisions.
 
 | Completed | Change | Documentation |
 | --- | --- | --- |
+| 2026-11-29 | Removed the completed root implementation plan and replaced its references with maintained feature documentation | [Implementation-plan retirement](features/maintenance-and-tooling.md#completed-implementation-plan-retirement) |
 | 2026-11-29 | Added editable global and per-source note-type routing, preserved one-card overrides, and defaulted custom cards to the Diki-missing type/destination | [Routing behavior, obsolete-name audit, and code map](features/anki-target-routing.md) |
 | 2026-11-29 | Consolidated historical Anki batches into the owner's numbered/renamed decks and deleted 28 verified-empty source decks, preserving 4,269 cards and 2,366 notes | [Collection migration](features/maintenance-and-tooling.md#collection-deck-consolidation--2026-11-29), [current deck mapping](contracts/anki.md#current-organization--2026-11-29) |
 | 2026-11-28 | Added guarded word save/discard shortcuts, spatial WASD/arrow selection, visible focus/hints, and Diki lookup autofocus/Enter submission | [Keyboard workflow](features/vocabulary-queues.md#keyboard-workflow), [Diki lookup](features/diki-results.md#keyboard-lookup-and-choices) |

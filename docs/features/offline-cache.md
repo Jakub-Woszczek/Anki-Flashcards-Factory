@@ -88,8 +88,9 @@ produce durable diagnostics. See [Diki result recognition](diki-results.md).
 The launchd configuration and historical installation notes are not proof that a
 particular job is currently installed/running. Operational commands and exact
 retry/pacing details remain in the [README](../../README.md#diki-offline-html-i-mp3).
-`plan.md` / `research.md` retain implementation history; some early decisions were
-superseded by later fetching changes.
+The [research](../../research.md) retains investigation history; some early
+decisions were superseded by later fetching changes. Implemented automatic
+scheduling is documented in [remote preparation](remote-downloads.md).
 
 ## Preparation priority: a buffer, then existing notes
 

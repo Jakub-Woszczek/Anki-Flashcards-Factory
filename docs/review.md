@@ -401,8 +401,10 @@ committed milestones. Recheck their state before drawing conclusions.
 - [Note data contracts](../note-data-contracts.md): explicitly agreed `en_word`
   version 3, audit scope, migration checkpoint. Other fields remain undefined.
 - [Browser migration plan](../MIGRATION.md): design and rationale, partly superseded.
-- [Offline plan](../plan.md) and [research](../research.md): implementation and
-  investigation history; not a current general roadmap.
+- [Offline cache](features/offline-cache.md) and
+  [remote preparation](features/remote-downloads.md): implemented behavior and
+  verification. [Research](../research.md) retains investigation history, not a
+  current general roadmap.
 - The former root `to-do` mixed pending thoughts and completed work. Its pending
   entries now live in [todo.md](todo.md); completed work is linked from
   [the feature map](features.md).

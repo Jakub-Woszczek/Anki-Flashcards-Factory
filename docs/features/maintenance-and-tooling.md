@@ -6,6 +6,18 @@ Status: completed owner-approved cleanup and tooling work. These records describ
 implemented changes, not pending todo items. Operational commands and ongoing
 verification rules live in [development and verification](../development.md).
 
+## Completed implementation-plan retirement
+
+Completed 2026-11-29 after the routing feature was committed. At the owner's
+request, removed root `plan.md`: its completed implementation checklists were no
+longer needed once behavior, decisions, and verification were recorded in the
+maintained feature pages/contracts. Updated the handbook, walkthrough, offline
+cache page, and research to point to maintained explanations. Previously committed
+plans remain available in Git history.
+
+Implementation plans are temporary working documents; completing a feature means
+retaining its enduring documentation and removing the finished step-by-step plan.
+
 ## Collection deck consolidation — 2026-11-29
 
 Completed at the owner's request against the running Anki collection. This was a

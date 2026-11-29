@@ -182,8 +182,10 @@ server/client evolution, rather than only a scheduler around the old `pull`.
 Keep manual commands and protocol-1/2 payload validation compatible; expose a
 separate scheduling capability so an old deployed server produces a clear status
 message, never silent fallback to immediate imports or unbounded submissions.
-Detailed implementation and migration/testing work belongs in the new draft
-section of `plan.md`, for review before code changes.
+The subsequent implementation, migration, and verification are recorded in
+[remote preparation](docs/features/remote-downloads.md) and
+[ADR 0009](docs/decisions/0009-remote-preparation-scheduling.md), including the
+owner's correction to immediate background import and ACK.
 
 ## Data-repository separation research — 2026-11-22
 
