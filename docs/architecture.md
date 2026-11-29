@@ -1,6 +1,6 @@
 # Architecture and operating constraints
 
-Last updated: 2026-11-22.
+Last updated: 2026-11-29.
 
 Status: owner-confirmed deployment/scope and state-ownership decisions, with a
 source-inspected component map. This is not a claim that every path has been
@@ -88,6 +88,7 @@ retired. Active browser index operations and cached audio upload remain. See the
 | --- | --- | --- |
 | Pending vocabulary/order | Source word file itself | Main/book `.txt` files are live consuming queues; `Q-001` retired the SQLite word snapshots |
 | Anki notes, cards, decks, learning state | Local Anki | Access through AnkiConnect; local indexes/journals do not replace the collection |
+| New-note destinations | Editable global/source note-type rules plus one-card overrides | Profile-scoped deck IDs in the existing SQLite database; backend resolves live names, while existing-note refresh preserves actual decks. [Routing and code map](features/anki-target-routing.md) |
 | Dictionary source | Retained HTML/audio snapshot | Shared local files with metadata; no routine refresh, per ADR 0003 |
 | Stored-field rules | Agreed note contracts | Current parser/auditor covers `en_word` syntax only |
 | Save verification/recovery | Local operation journal | Expected/observed content and original decks support read-back/retry; acknowledged-but-unverified creation is recorded distinctly |

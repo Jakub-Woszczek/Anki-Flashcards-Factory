@@ -6,6 +6,18 @@ from backend.storage import SessionStore
 from backend.word_completion import WordCompletion
 
 
+class IsolatedRouting:
+    """Keep non-routing unit tests focused on their existing fake English deck."""
+
+    def resolve(self, _anki, _source, model, override=None):
+        return {
+            "deckName": (override or {}).get("deckName") or "English",
+            "modelName": model,
+            "routingToken": "isolated-routing",
+            "routingOrigin": "test fixture",
+        }
+
+
 def install_completion(test, service):
     directory = tempfile.TemporaryDirectory()
     test.addCleanup(directory.cleanup)
@@ -13,6 +25,7 @@ def install_completion(test, service):
     words = root / "words.txt"
     words.write_text("streamline\ntake\n", encoding="utf-8")
     service.completions = WordCompletion(root / "test.sqlite3", words)
+    service.routing = IsolatedRouting()
 
 
 def install_source(service):

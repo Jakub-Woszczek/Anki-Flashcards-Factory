@@ -11,6 +11,7 @@ from backend.services import FactoryService
 from backend.storage import SessionStore
 from backend.word_completion import WordCompletion
 from external_apis.diki_resources import NoAudio
+from tests.completion_helpers import IsolatedRouting
 from tests.test_word_completion import MemoryAnki
 
 
@@ -23,6 +24,7 @@ class TestSourceAPI(TestCase):
         self.words.write_bytes(b"same\nsame\n")
         self.service: Any = FactoryService.__new__(FactoryService)
         self.service.sessions = SessionStore(root / "test.sqlite3", root)
+        self.service.routing = IsolatedRouting()
         self.service.anki = Mock()
         self.service.remote_preparation = Mock()
         self.session = self.service.session(self.service.list_sessions()[0]["id"])

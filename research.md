@@ -1,5 +1,34 @@
 # Offline Diki research
 
+## Note-type deck routing research — 2026-11-29
+
+Owner approved implementation after reviewing the routing plan in conversation.
+Pre-change entry points: `backend/services.py` (`_card_target`, `commit_current`,
+`create_custom_card`, `_commit_and_verify`), `backend/storage.py` (`sessions` settings),
+`backend/word_completion.py` (durable expected payload and read-back), and
+`frontend/src/App.tsx` (`TargetSetup`, `effectiveConfig`, `CustomCardForm`).
+
+```text
+source workspace -> model / picture selection -> source/global route
+                                              -> one-card override -> preview
+                                                                   -> journal -> addNote
+existing note -----------------------------------------------------> in-place update
+```
+
+The static `_card_target` merges a draft override over saved queue settings;
+selected images force the image model but retain the destination. Saved deck names
+are not checked against live decks. Read-only inspection found the main source's
+saved `English::D1` obsolete, three unused legacy review rows with that name, and
+completed historical save records with D1/A1. No pending saves/removals were found.
+Runtime code does not hardcode those old names; tests use fake historical names.
+
+New routing should live in the existing data database, not `.env` or a new file.
+Deck IDs plus the active Anki profile protect rename handling and cross-profile
+identity; AnkiConnect still receives the live name. Preview and commit must share
+resolution, while already-started saves retain their journaled destination on retry.
+Existing-note refresh must not depend on creation routing. Fablehaven overrides
+only its normal-note route; pictures inherit the global picture destination.
+
 ## Remote scheduling research — 2026-11-23
 
 **Subsequent owner correction:** merge downloaded batches into cache and ACK

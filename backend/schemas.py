@@ -40,12 +40,29 @@ class CommitRequest(SourceEntryRequest):
     action: Literal["create", "update"]
     removeTags: list[str] = Field(default_factory=list)
     flag: int | None = None
+    routingToken: str | None = None
 
 
 class CustomCardRequest(SourceEntryRequest):
-    deckName: str
+    deckName: str | None = None
+    deckId: int | None = Field(default=None, gt=0)
+    profile: str | None = None
+    routingToken: str | None = None
     modelName: str
     fields: dict[str, str]
+
+
+class RoutingSettingsRequest(BaseModel):
+    profile: str
+    revision: int = Field(ge=1)
+    globalRules: dict[str, int]
+    sourceRules: dict[str, dict[str, int | None]] = Field(default_factory=dict)
+
+
+class RoutingResolveRequest(BaseModel):
+    source: str | None = None
+    modelName: str
+    override: dict[str, Any] | None = None
 
 
 class ReviewSnapshotRequest(BaseModel):

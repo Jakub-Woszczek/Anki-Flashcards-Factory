@@ -9,6 +9,7 @@ from backend.existing_note_coverage import ExistingNoteCoverage
 from backend.offline_coverage import OfflineCoverage
 from backend.remote_health import check_remote_node
 from backend.remote_preparation import RemotePreparation
+from backend.routing import RoutingError
 from backend.schemas import (
     CommitRequest,
     CurrentPatchRequest,
@@ -26,6 +27,8 @@ from backend.schemas import (
     ReviewItemLookupRequest,
     ReviewItemPreviewRequest,
     ReviewSnapshotRequest,
+    RoutingResolveRequest,
+    RoutingSettingsRequest,
     SessionPatchRequest,
     SourceEntryRequest,
 )
@@ -90,6 +93,26 @@ app.add_middleware(
 @app.exception_handler(ServiceError)
 async def service_error_handler(_: Request, error: ServiceError):
     return JSONResponse(status_code=error.status_code, content={"detail": error.message})
+
+
+@app.exception_handler(RoutingError)
+async def routing_error_handler(_: Request, error: RoutingError):
+    return JSONResponse(status_code=409, content={"detail": str(error)})
+
+
+@app.get("/backend/routing")
+def routing_settings():
+    return service.routing_settings()
+
+
+@app.put("/backend/routing")
+def save_routing(request: RoutingSettingsRequest):
+    return service.save_routing(request)
+
+
+@app.post("/backend/routing/resolve")
+def resolve_routing(request: RoutingResolveRequest):
+    return service.resolve_routing(request.source, request.modelName, request.override)
 
 
 @app.get("/backend/status")
@@ -225,7 +248,12 @@ def existing_note(session_id: str):
 @app.post("/backend/sessions/{session_id}/current/commit")
 def commit_current(session_id: str, request: CommitRequest):
     return service.commit_current(
-        session_id, request.action, request.removeTags, request.flag, entry_id=request.entryId
+        session_id,
+        request.action,
+        request.removeTags,
+        request.flag,
+        entry_id=request.entryId,
+        routing_token=request.routingToken,
     )
 
 
@@ -242,7 +270,14 @@ def retry_source_removal(session_id: str, request: SourceEntryRequest):
 @app.post("/backend/sessions/{session_id}/current/custom-card")
 def create_custom_card(session_id: str, request: CustomCardRequest):
     return service.create_custom_card(
-        session_id, request.deckName, request.modelName, request.fields, entry_id=request.entryId
+        session_id,
+        request.deckName,
+        request.modelName,
+        request.fields,
+        entry_id=request.entryId,
+        deck_id=request.deckId,
+        routing_profile=request.profile,
+        routing_token=request.routingToken,
     )
 
 

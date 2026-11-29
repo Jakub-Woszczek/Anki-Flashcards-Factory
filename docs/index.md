@@ -21,6 +21,7 @@ distinguish confirmed requirements, current behavior, open decisions, and gaps.
 ## Feature explanations
 
 - [Vocabulary queues](features/vocabulary-queues.md)
+- [Default Anki routing and source/one-card overrides](features/anki-target-routing.md)
 - [Existing-note refresh](features/existing-note-refresh.md)
 - [Marked-note review](features/marked-note-review.md)
 - [Offline cache and preparation](features/offline-cache.md)

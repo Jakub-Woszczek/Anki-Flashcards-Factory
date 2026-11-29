@@ -1,5 +1,33 @@
 # Diki implementation plans
 
+## Approved: note-type and source deck routing — 2026-11-29
+
+Status: implemented and verified. `python -m tools.check` passed Ruff, Pyright,
+370 tests (six opt-in checks skipped), and the frontend build. The isolated browser
+check passed against fully intercepted HTTP. Preserve earlier plans below.
+
+- [x] Add a SQLite routing store and live deck-ID/profile resolution; seed the
+  four approved global model destinations once, without creating Anki decks.
+- [x] Centralize source/model/one-card precedence in the backend; validate missing
+  destinations, share preview/save target identity, and preserve journal retries.
+- [x] Make ordinary source workspaces start with normal vocabulary defaults,
+  ignoring obsolete queue deck targets while preserving drafts and model choices.
+- [x] Add a home-screen routing dialog for global and per-source/per-model rules.
+- [x] Route optional pictures by their effective model, retain explicit one-card
+  overrides, and initialize custom cards to the missing-Diki model/destination.
+- [x] Preserve existing-note decks and removal-only recovery, independent of routes.
+- [x] Add offline tests for precedence, source inheritance, picture transitions,
+  custom defaults, rename/deletion/profile behavior, stale preview, and retries.
+- [x] Document the routing contract, code map, storage, and earlier stale-target
+  audit; link from handbook/feature map and run `python -m tools.check`.
+
+Implementation locations: new `backend/routing.py` and frontend routing dialog;
+integrate `services.py`, `schemas.py`, `app.py`, `anki_connect.py`, `App.tsx`, and
+`types.ts`. Use parameterized SQLite writes, validate source/model/deck identities,
+and return explicit configuration errors. No automatic card migrations. Rollback
+the software patch leaves existing collection cards untouched; retain new settings
+tables and historical save journals rather than rewriting their evidence.
+
 ## Approved: automatic remote preparation — 2026-11-23
 
 **Status: implemented and verified locally, with immediate background import and ACK.**

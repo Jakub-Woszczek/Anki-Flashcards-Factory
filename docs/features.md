@@ -1,6 +1,6 @@
 # Feature map and specification coverage
 
-Last updated: 2026-11-28.
+Last updated: 2026-11-29.
 
 This is a living capability inventory. "Present" means observed in code or live
 Anki where noted, not that every path meets its intended contract or was freshly
@@ -13,7 +13,7 @@ tested. Specification status and implementation status are separate.
 | Keyboard word processing | Process vocabulary and dictionary choices with the keyboard | Cmd+Enter creates/updates, Cmd+E discards, WASD/arrows move among translations and Diki alternatives, and unresolved lookup autofocuses with Enter submission. [Shortcuts](features/vocabulary-queues.md#keyboard-workflow), [lookup focus](features/diki-results.md#keyboard-lookup-and-choices) |
 | Translation curation | Choose a diverse, useful set of Diki translation strings | Present; human selection confirmed. Editing/custom additions present, possible selection-only direction not final. [Diki contract](contracts/diki.md) |
 | Diki result recognition | Distinguish English→Polish entries, choices, collocations, and missing/unknown results | Shared structural detection, separate spelling/related/headword choices, offline selected-entry reuse, and durable unknown-layout diagnostics. [Feature](features/diki-results.md), [ADR 0007](decisions/0007-diki-result-recognition.md) |
-| Anki target selection | Select deck, note type, and field mapping for creation | Present; default type and historical deck context confirmed. [Anki contract](contracts/anki.md) |
+| Anki target routing | Choose global and per-source destinations by note type, retaining one-card overrides | Implemented: home-screen editor, profile-scoped deck IDs, picture-aware routing, custom missing-Diki defaults, and verified destinations/retries. [Behavior and code map](features/anki-target-routing.md), [current collection](contracts/anki.md#current-organization--2026-11-29) |
 | Existing-note refresh | Gradually clean older manual translations through deterministic Diki selection | Present; selected-entry alternative headwords find existing notes while preserving their English spelling and decks. [Feature](features/existing-note-refresh.md), [ADR 0008](decisions/0008-diki-entry-alternatives-and-existing-notes.md) |
 | Save completion and recovery | Complete processed entries with useful feedback | `S-001` implemented: acknowledged creation with unavailable confirmation warns precisely and advances; actual mismatches/updates remain strict. Local source-removal failure has an explicit restart-safe retry |
 | Tag/flag review | Revisit items marked during study for later editing, deleting, or reconsideration | Present; red/orange both mean attention needed. Exact completion behavior remains open. [Feature](features/marked-note-review.md) |
@@ -47,6 +47,8 @@ Contracts and ADRs retain ownership of detailed rules and decisions.
 
 | Completed | Change | Documentation |
 | --- | --- | --- |
+| 2026-11-29 | Added editable global and per-source note-type routing, preserved one-card overrides, and defaulted custom cards to the Diki-missing type/destination | [Routing behavior, obsolete-name audit, and code map](features/anki-target-routing.md) |
+| 2026-11-29 | Consolidated historical Anki batches into the owner's numbered/renamed decks and deleted 28 verified-empty source decks, preserving 4,269 cards and 2,366 notes | [Collection migration](features/maintenance-and-tooling.md#collection-deck-consolidation--2026-11-29), [current deck mapping](contracts/anki.md#current-organization--2026-11-29) |
 | 2026-11-28 | Added guarded word save/discard shortcuts, spatial WASD/arrow selection, visible focus/hints, and Diki lookup autofocus/Enter submission | [Keyboard workflow](features/vocabulary-queues.md#keyboard-workflow), [Diki lookup](features/diki-results.md#keyboard-lookup-and-choices) |
 | 2026-11-28 | Integrated optional new-word images, direct Diki discovery, provider picker, local query help, phone-size normalization, and verified image-note saving | [Optional image authoring](features/image-authoring.md) |
 | 2026-11-28 | Benchmarked ten unseen words on Unsplash/Pixabay with five images, genuine local-Llama queries, shared quota guards, and a matching PDF grid | [Local-Llama image benchmark](features/image-search-benchmark.md#two-provider-local-llama-run--2026-11-28) |

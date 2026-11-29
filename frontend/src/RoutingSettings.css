@@ -1,0 +1,9 @@
+.routing-dialog { width: min(860px, calc(100vw - 32px)); max-height: 88vh; overflow: auto; padding: 28px; border: 1px solid var(--line); border-radius: 12px; color: var(--navy); background: #fafbf7; }
+.routing-dialog::backdrop { background: rgb(15 32 35 / 55%); }
+.routing-dialog fieldset { margin: 20px 0; padding: 16px; border: 1px solid #ccd8d4; min-width: 0; }
+.routing-dialog legend { overflow-wrap: anywhere; font-weight: 700; }
+.routing-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: center; gap: 16px; margin: 12px 0; }
+.routing-row span { overflow-wrap: anywhere; font-size: .85rem; }
+.routing-row select { min-width: 0; width: 100%; padding: 10px; }
+.routing-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 24px; }
+@media (max-width: 600px) { .routing-row { grid-template-columns: 1fr; gap: 6px; } .routing-dialog { padding: 18px; } }

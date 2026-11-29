@@ -1,10 +1,49 @@
 # Maintenance, retired workflows, and quality tooling
 
-Last updated: 2026-11-22.
+Last updated: 2026-11-29.
 
 Status: completed owner-approved cleanup and tooling work. These records describe
 implemented changes, not pending todo items. Operational commands and ongoing
 verification rules live in [development and verification](../development.md).
+
+## Collection deck consolidation — 2026-11-29
+
+Completed at the owner's request against the running Anki collection. This was a
+collection-maintenance operation, not an application feature or automatic deck
+routing change. The [Anki contract](../contracts/anki.md#current-organization--2026-11-29)
+records the resulting deck purposes and card counts.
+
+The owner first merged the original numbered batches into `English::1#`;
+read-only inspection confirmed 464 cards there and empty `2#`–`9#` decks.
+The subsequent explicitly requested moves were:
+
+| Source under `English::` | Existing destination under `English::` | Cards moved |
+| --- | --- | ---: |
+| `A1`–`A9` | `2#` | 486 |
+| `B1`–`B9` | `3#` | 718 |
+| `books-IT1` | `4#-books-IT` | 202 |
+| `C2[Obrazkowe]`: `TEMP Image recall` | `5#-image-recall` | 44 |
+| `C3[Obrazkowe]`–`C8[Obrazkowe]`: `Basic [reverse+audio+image]` | `6#-wiht-picture` | 376 |
+| `C9` | `7#` | 498 |
+| `D1`, including its one picture card | `8#` | 1,437 |
+
+The owner renamed decks `4#`–`6#` before those moves; the operations used those
+existing names and created no decks. C9 was explicitly excluded from the image-deck
+split, then moved separately into `7#` at the owner's request.
+
+After the moves, the owner approved deleting the **28** vacated source decks:
+`A1`–`A9`, `B1`–`B9`, `books-IT1`, `C2[Obrazkowe]`–`C8[Obrazkowe]`, `C9`,
+and `D1`. Each was rechecked immediately before deletion: zero cards, including
+descendants, and no subdecks. Other empty decks (`9#`, `test`, and `Domyślna`)
+were retained.
+
+Verification used explicit live AnkiConnect reads around the requested operations:
+destination card IDs/counts and empty sources were checked; card IDs, note
+associations, note types, template ordinals, fields, and available learning-history
+and scheduling values were compared before/after the moves. The active profile
+was checked throughout. After deletion, all 28 target names were absent, remaining
+deck names were unchanged, and the complete card/note ID sets and returned card
+data were unchanged. Final totals remained **4,269 cards and 2,366 notes**.
 
 ## Whole-list preprocessing retired (`L-001`)
 

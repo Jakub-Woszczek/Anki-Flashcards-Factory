@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, api } from './api'
 import { OfflineDownloads } from './OfflineDownloads'
 import { NodeHealth } from './NodeHealth'
 import { TranslationEditor } from './TranslationEditor'
 import { ImagePicker } from './ImagePicker'
 import { DikiLookup } from './DikiLookup'
+import { RoutingSettingsDialog } from './RoutingSettings'
 import { isTypingTarget, moveChoice, navigationDirection } from './keyboard'
 import type {
   Draft,
   DeckContext,
-  DeckNode,
   ExistingNote,
   FieldMapping,
   Inventory,
@@ -19,6 +19,8 @@ import type {
   ReviewFilter,
   ReviewItem,
   ReviewSnapshot,
+  ResolvedRouting,
+  RoutingSettings,
   SaveResult,
   Session,
   SessionSummary,
@@ -34,7 +36,7 @@ type Message = { tone: 'error' | 'success'; text: string } | null
 type WorkspaceConfig = { deckName: string; modelName: string; fieldMapping: FieldMapping }
 
 function targetConfigured(config: WorkspaceConfig) {
-  return Boolean(config.deckName && config.modelName && config.fieldMapping.englishField && config.fieldMapping.translationField)
+  return Boolean(config.modelName && config.fieldMapping.englishField && config.fieldMapping.translationField)
 }
 
 function errorMessage(error: unknown) {
@@ -202,6 +204,7 @@ export default function App() {
   const [message, setMessage] = useState<Message>(null)
   const [inventoryError, setInventoryError] = useState<string | null>(null)
   const [stoppingApp, setStoppingApp] = useState(false)
+  const [routingOpen, setRoutingOpen] = useState(false)
 
   useEffect(() => {
     void refreshHome()
@@ -326,6 +329,7 @@ export default function App() {
             <StatusPill active={Boolean(status?.ankiAvailable)} label={status?.ankiAvailable ? 'Anki' : 'Open Anki'} />
             <StatusPill active={Boolean(status?.geminiConfigured)} label="Gemini" />
             <NodeHealth />
+            <button className="tiny-button" type="button" onClick={() => setRoutingOpen(true)}>Default routing</button>
             <button className="tiny-button" type="button" onClick={() => void stopApp()} disabled={stoppingApp}>{stoppingApp ? 'Stopping...' : 'Sync & stop'}</button>
           </div>
       </header>
@@ -349,7 +353,7 @@ export default function App() {
             <div className="session-list">
               {sources.map((session) => (
                 <div className="session-row session-row--add" key={session.id}>
-                  <button className="session-row__main" type="button" disabled={Boolean(session.sourceError) || !session.remainingCount} onClick={() => setActiveSessionId(session.id)}><strong>{session.name}</strong><small>{session.sourceError ?? `Live file${session.deckName ? ` / ${session.deckName}` : ''}`}</small></button>
+                  <button className="session-row__main" type="button" disabled={Boolean(session.sourceError) || !session.remainingCount} onClick={() => setActiveSessionId(session.id)}><strong>{session.name}</strong><small>{session.sourceError ?? 'Live file / automatic note-type routing'}</small></button>
                   <span className="session-row__meta"><b>{session.remainingCount}</b><small>left</small></span>
                   <span className="session-row__date">{formatDate(session.updatedAt)}</span>
                   <button className="session-row__arrow" type="button" disabled={Boolean(session.sourceError) || !session.remainingCount} onClick={() => setActiveSessionId(session.id)}>{session.remainingCount ? 'Open' : 'Empty'}</button>
@@ -361,6 +365,7 @@ export default function App() {
       </section>
 
       <OfflineDownloads />
+      {routingOpen ? <RoutingSettingsDialog onClose={() => setRoutingOpen(false)} /> : null}
 
       <section className="panel review-panel">
         <div className="panel__heading review-panel__heading">
@@ -392,16 +397,12 @@ function TargetSetup({
   onExit: () => void
   onConfigured: (config: WorkspaceConfig) => Promise<void>
 }) {
-  const [tree, setTree] = useState<DeckNode[]>([])
   const [availableModels, setAvailableModels] = useState(models)
   const [config, setConfig] = useState<WorkspaceConfig>(initialConfig)
-  const [context, setContext] = useState<DeckContext | null>(null)
-  const [contextLoading, setContextLoading] = useState(false)
   const [schema, setSchema] = useState<ModelSchema | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [setupError, setSetupError] = useState<string | null>(error)
-  const contextRequest = useRef(0)
 
   useEffect(() => {
     void loadTargetData()
@@ -410,40 +411,13 @@ function TargetSetup({
   async function loadTargetData() {
     setLoading(true)
     try {
-      const [deckTree, noteTypes] = await Promise.all([
-        api.get<DeckNode[]>('/backend/deck-tree'),
-        api.get<string[]>('/backend/models'),
-      ])
-      setTree(deckTree)
+      const noteTypes = await api.get<string[]>('/backend/models')
       setAvailableModels(noteTypes)
-      if (initialConfig.deckName && !config.deckName) await chooseDeck(initialConfig.deckName)
-      if (initialConfig.modelName && !config.modelName) await chooseModel(initialConfig.modelName)
+      if (initialConfig.modelName) await chooseModel(initialConfig.modelName)
     } catch (requestError) {
       setSetupError(errorMessage(requestError))
     } finally {
       setLoading(false)
-    }
-  }
-
-  async function chooseDeck(deckName: string) {
-    const requestId = ++contextRequest.current
-    setSetupError(null)
-    setContext(null)
-    setSchema(null)
-    const nextConfig = { deckName, modelName: '', fieldMapping: {} }
-    setConfig(nextConfig)
-    if (!deckName) {
-      setContextLoading(false)
-      return
-    }
-    setContextLoading(true)
-    try {
-      const nextContext = await api.post<DeckContext>('/backend/deck-context', { deckName })
-      if (requestId === contextRequest.current) setContext(nextContext)
-    } catch (requestError) {
-      if (requestId === contextRequest.current) setSetupError(errorMessage(requestError))
-    } finally {
-      if (requestId === contextRequest.current) setContextLoading(false)
     }
   }
 
@@ -471,7 +445,7 @@ function TargetSetup({
 
   async function saveTarget() {
     if (!targetConfigured(config)) {
-      setSetupError('Choose a deck, note type, English field, and translation field to start this queue.')
+      setSetupError('Choose a note type, English field, and translation field to start this queue.')
       return
     }
     setSaving(true)
@@ -485,35 +459,26 @@ function TargetSetup({
     }
   }
 
-  const deckModels = context?.models ?? []
-  const selectableModels = [...deckModels, ...availableModels.filter((model) => !deckModels.includes(model))]
-
   return <main className="target-setup-shell">
     <header className="topbar workspace-topbar">
       <div className="brand"><span className="brand__mark">AF</span><span>Anki Flashcards Factory</span></div>
       <div className="queue-meter"><span>QUEUE TARGET</span><strong>Before <small>first word</small></strong></div>
       <button className="button button--secondary" type="button" onClick={onExit}>Exit to home</button>
     </header>
-    <section className="target-intro"><p className="eyebrow">BATCH DESTINATION</p><h1>Choose where this queue belongs.</h1><p>This target applies to every new card in the queue. A one-card override remains available immediately before creating an individual note.</p><button className="text-button" type="button" onClick={() => void loadTargetData()} disabled={loading}>Refresh Anki decks and note types</button></section>
+    <section className="target-intro"><p className="eyebrow">NOTE CONFIGURATION</p><h1>Configure the vocabulary fields.</h1><p>Deck destinations come from Default routing on the home screen. A one-card override remains available.</p><button className="text-button" type="button" onClick={() => void loadTargetData()} disabled={loading}>Refresh Anki note types</button></section>
     {setupError ? <div className="notice notice--error">{setupError}</div> : null}
-    {loading ? <LoadingMark label="Reading Anki decks and note types" /> : <div className="target-setup-grid">
-      <section className="panel target-tree-panel"><div className="panel__heading"><div><p className="eyebrow">01 / DECK</p><h2>Deck tree</h2></div><span className="counter-badge">{tree.length} roots</span></div><p className="muted">Select the destination deck for this queue.</p><div className="deck-tree">{tree.length ? tree.map((node) => <DeckTreeBranch key={node.fullName} node={node} selected={config.deckName} onSelect={(deckName) => void chooseDeck(deckName)} />) : <EmptyState title="No decks found" text="Open Anki and create or sync a deck, then return here." />}</div></section>
-      <section className="panel target-model-panel"><div className="panel__heading"><div><p className="eyebrow">02 / NOTE TYPE</p><h2>Model in this deck</h2></div></div>{config.deckName ? <><div className="selected-target-line"><span>Selected deck</span><strong>{config.deckName}</strong></div>{contextLoading ? <LoadingMark label="Reading note types in this deck" /> : context?.modelCounts.length ? <div className="model-histogram">{context.modelCounts.map((item) => <button type="button" className={`model-bar ${config.modelName === item.name ? 'model-bar--selected' : ''}`} key={item.name} onClick={() => void chooseModel(item.name)}><span>{item.name}</span><b style={{ '--model-count': item.count } as CSSProperties}>{item.count}</b></button>)}</div> : <p className="muted">This deck has no cards yet. Choose any note type below.</p>}<label className="field-label">Note type for this queue</label><select className="select-input" disabled={contextLoading} value={config.modelName} onChange={(event) => void chooseModel(event.target.value)}><option value="">Choose a note type</option>{selectableModels.map((model) => <option key={model} value={model}>{model}{deckModels.includes(model) ? ' (used in deck)' : ''}</option>)}</select></> : <EmptyState title="Select a deck first" text="The histogram shows note types already used by the selected deck." />}</section>
+    {loading ? <LoadingMark label="Reading Anki note types" /> : <div className="target-setup-grid">
+      <section className="panel target-model-panel"><h2>Note type</h2><select className="select-input" aria-label="Note type for this queue" value={config.modelName} onChange={(event) => void chooseModel(event.target.value)}><option value="">Choose a note type</option>{availableModels.map((model) => <option key={model} value={model}>{model}</option>)}</select></section>
       <section className="panel target-mapping-panel"><div className="panel__heading"><div><p className="eyebrow">03 / FIELD MAPPING</p><h2>Card factory fields</h2></div></div>{schema ? <div className="mapping-block mapping-block--target"><label className="mapping-row">English word<select value={config.fieldMapping.englishField ?? ''} onChange={(event) => changeMapping({ englishField: event.target.value })}><option value="">Select field</option>{schema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Polish translation<select value={config.fieldMapping.translationField ?? ''} onChange={(event) => changeMapping({ translationField: event.target.value })}><option value="">Select field</option>{schema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Audio <span>optional</span><select value={config.fieldMapping.audioField ?? ''} onChange={(event) => changeMapping({ audioField: event.target.value })}><option value="">No audio field</option>{schema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><button className="button button--primary target-start-button" type="button" disabled={saving || !targetConfigured(config)} onClick={() => void saveTarget()}>{saving ? 'Saving target...' : 'Start this queue'}</button></div> : <EmptyState title="Choose a note type" text="Its Anki fields will be loaded here before any word is processed." />}</section>
     </div>}
   </main>
-}
-
-function DeckTreeBranch({ node, selected, onSelect }: { node: DeckNode; selected: string; onSelect: (deckName: string) => void }) {
-  return <div className="deck-tree__branch"><button type="button" className={`deck-tree__item ${selected === node.fullName ? 'deck-tree__item--selected' : ''}`} onClick={() => onSelect(node.fullName)}><span>{node.name}</span><small>{node.fullName === node.name ? 'root' : node.fullName}</small></button>{node.children.length ? <div className="deck-tree__children">{node.children.map((child) => <DeckTreeBranch key={child.fullName} node={child} selected={selected} onSelect={onSelect} />)}</div> : null}</div>
 }
 
 function CustomCardForm({
   sessionId,
   entryId,
   currentWord,
-  initialDeckName,
-  initialModelName,
+  source,
   decks,
   models,
   onClose,
@@ -522,23 +487,33 @@ function CustomCardForm({
   sessionId: string
   entryId: string
   currentWord: string
-  initialDeckName: string
-  initialModelName: string
+  source: string
   decks: string[]
   models: string[]
   onClose: () => void
   onComplete: (result: SourceSaveResult) => Promise<void>
 }) {
-  const [deckName, setDeckName] = useState(initialDeckName)
-  const [modelName, setModelName] = useState(initialModelName)
+  const [deckName, setDeckName] = useState('')
+  const [modelName, setModelName] = useState('Basic dikiMiss [+image]')
+  const [route, setRoute] = useState<ResolvedRouting | null>(null)
   const [schema, setSchema] = useState<ModelSchema | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (initialModelName) void loadSchema(initialModelName)
+    void loadSchema('Basic dikiMiss [+image]')
   }, [])
+
+  useEffect(() => {
+    let active = true
+    setRoute(null)
+    setError(null)
+    void api.post<ResolvedRouting>('/backend/routing/resolve', { source, modelName, override: deckName ? { deckName } : undefined })
+      .then((next) => { if (active) setRoute(next) })
+      .catch((error) => { if (active) setError(errorMessage(error)) })
+    return () => { active = false }
+  }, [source, modelName, deckName])
 
   async function loadSchema(nextModelName: string) {
     setModelName(nextModelName)
@@ -556,7 +531,7 @@ function CustomCardForm({
   }
 
   async function saveCustomCard() {
-    if (!deckName || !modelName || !schema) {
+    if (!route || !modelName || !schema) {
       setError('Choose a deck and note type before saving.')
       return
     }
@@ -565,7 +540,7 @@ function CustomCardForm({
     try {
       const result = await api.post<SourceSaveResult>(
         `/backend/sessions/${sessionId}/current/custom-card`,
-        { deckName, modelName, fields, entryId },
+        { deckId: deckName ? route.deckId : undefined, profile: route.profile, routingToken: route.routingToken, modelName, fields, entryId },
       )
       await onComplete(result)
     } catch (requestError) {
@@ -579,9 +554,10 @@ function CustomCardForm({
     <section className="custom-card-form">
       <div className="panel__heading"><div><p className="eyebrow">CUSTOM CARD</p><h2>Build this note manually</h2><p>Queue word: <b>{currentWord}</b></p></div><button className="tiny-button" type="button" onClick={onClose}>Close</button></div>
       {error ? <div className="inline-error">{error}</div> : null}
-      <div className="custom-card-target"><label className="field-label">Deck</label><select className="select-input" value={deckName} onChange={(event) => setDeckName(event.target.value)}><option value="">Choose a deck</option>{decks.map((deck) => <option key={deck} value={deck}>{deck}</option>)}</select><label className="field-label">Note type</label><select className="select-input" value={modelName} onChange={(event) => void loadSchema(event.target.value)}><option value="">Choose a note type</option>{models.map((model) => <option key={model} value={model}>{model}</option>)}</select></div>
+      <div className="custom-card-target"><label className="field-label">Deck</label><select className="select-input" value={deckName} onChange={(event) => setDeckName(event.target.value)}><option value="">Automatic — {route?.deckName ?? 'resolving destination'}</option>{decks.map((deck) => <option key={deck} value={deck}>{deck}</option>)}</select><label className="field-label">Note type</label><select className="select-input" value={modelName} onChange={(event) => void loadSchema(event.target.value)}><option value="">Choose a note type</option>{models.map((model) => <option key={model} value={model}>{model}</option>)}</select></div>
+      {route ? <p className="muted">Destination: {route.deckName} · {route.routingOrigin}</p> : null}
       {schema ? <div className="custom-card-fields">{schema.fields.map((field) => <label key={field}><span>{field}</span><textarea value={fields[field] ?? ''} onChange={(event) => setFields((current) => ({ ...current, [field]: event.target.value }))} placeholder={`Value for ${field}`} /></label>)}</div> : <EmptyState title="Choose a note type" text="Every field from that Anki model will appear here." />}
-      <div className="custom-card-actions"><button className="button button--secondary" type="button" onClick={onClose} disabled={saving}>Cancel</button><button className="button button--primary" type="button" onClick={() => void saveCustomCard()} disabled={saving || !schema || !deckName || !modelName}>{saving ? 'Saving...' : 'Save custom card and continue'}</button></div>
+      <div className="custom-card-actions"><button className="button button--secondary" type="button" onClick={onClose} disabled={saving}>Cancel</button><button className="button button--primary" type="button" onClick={() => void saveCustomCard()} disabled={saving || !schema || !route || !modelName}>{saving ? 'Saving...' : 'Save custom card and continue'}</button></div>
     </section>
   </div>
 }
@@ -592,6 +568,9 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
   const [reviewItems, setReviewItems] = useState<ReviewItem[]>(review?.items ?? [])
   const [reviewCompleted, setReviewCompleted] = useState(0)
   const [config, setConfig] = useState<WorkspaceConfig>({ deckName: '', modelName: '', fieldMapping: {} })
+  const [routingSettings, setRoutingSettings] = useState<RoutingSettings | null>(null)
+  const [automaticRoute, setAutomaticRoute] = useState<ResolvedRouting | null>(null)
+  const [routingError, setRoutingError] = useState<string | null>(null)
   const [decks, setDecks] = useState<string[]>([])
   const [models, setModels] = useState<string[]>([])
   const [deckModels, setDeckModels] = useState<string[]>([])
@@ -620,6 +599,9 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
   const [customCardOpen, setCustomCardOpen] = useState(false)
   const [imageBusy, setImageBusy] = useState(false)
   const draftTimer = useRef<ReturnType<typeof window.setTimeout> | undefined>(undefined)
+  const latestDraft = useRef<Draft | null>(null)
+  latestDraft.current = draft
+  const overrideRequest = useRef(0)
   const sourceEntry = useRef<string | undefined>(undefined)
   const transitionInFlight = useRef(false)
   const lookupInFlight = useRef(false)
@@ -719,7 +701,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
       const loaded = await api.get<Session>(`/backend/sessions/${sessionId}`)
       setSession(loaded)
       const nextConfig: WorkspaceConfig = {
-        deckName: loaded.deckName ?? '',
+        deckName: '',
         modelName: loaded.modelName ?? '',
         fieldMapping: loaded.fieldMapping ?? {},
       }
@@ -755,6 +737,8 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
     ])
     if (deckResult.status === 'fulfilled') setDecks(deckResult.value)
     if (modelResult.status === 'fulfilled') setModels(modelResult.value)
+    try { setRoutingSettings(await api.get<RoutingSettings>('/backend/routing')) }
+    catch (error) { setRoutingError(errorMessage(error)) }
     if (currentConfig.deckName) await loadDeckModels(currentConfig.deckName)
     if (currentConfig.modelName) await loadModelSchema(currentConfig.modelName)
   }
@@ -948,6 +932,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
   }
 
   function scheduleDraft(nextDraft: Draft) {
+    latestDraft.current = nextDraft
     setDraft(nextDraft)
     if (draftTimer.current) window.clearTimeout(draftTimer.current)
     draftTimer.current = window.setTimeout(() => {
@@ -1034,6 +1019,19 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
     } : target
   }
 
+  useEffect(() => {
+    let active = true
+    setAutomaticRoute(null)
+    setRoutingError(null)
+    setPreview(null)
+    if (!session || !config.modelName || draft?.existingNoteId || session.mode === 'review') return
+    void api.post<ResolvedRouting>('/backend/routing/resolve', {
+      source: session.source, modelName: effectiveConfig().modelName, override: draft?.targetOverride,
+    }).then((route) => { if (active) setAutomaticRoute(route) })
+      .catch((error) => { if (active) setRoutingError(errorMessage(error)) })
+    return () => { active = false }
+  }, [session?.source, config.modelName, draft?.selectedImage?.id, draft?.targetOverride, draft?.existingNoteId])
+
   async function flushImageDraft() {
     if (!draft?.entryId) throw new Error('Load the current word first.')
     if (draftTimer.current) window.clearTimeout(draftTimer.current)
@@ -1087,16 +1085,17 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
 
   async function chooseOverrideDeck(deckName: string) {
     if (!draft) return
+    const request = ++overrideRequest.current
+    setOverrideModels([])
+    scheduleDraft({
+      ...draft,
+      targetOverride: { ...draft.targetOverride, deckName, deckId: routingSettings?.decks.find((deck) => deck.name === deckName)?.id, profile: routingSettings?.profile },
+    })
     try {
       const context = deckName
         ? await api.post<DeckContext>('/backend/deck-context', { deckName })
         : { models: [] }
-      setOverrideModels(context.models)
-      setOverrideSchema(null)
-      scheduleDraft({
-        ...draft,
-        targetOverride: { deckName, modelName: '', fieldMapping: {} },
-      })
+      if (request === overrideRequest.current) setOverrideModels(context.models)
     } catch (requestError) {
       setError(errorMessage(requestError))
     }
@@ -1104,14 +1103,18 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
 
   async function chooseOverrideModel(modelName: string) {
     if (!draft) return
+    const request = ++overrideRequest.current
+    const entryId = draft.entryId
     const loadedSchema = await loadModelSchemaForOverride(modelName)
-    if (!loadedSchema) return
+    const current = latestDraft.current
+    if (!loadedSchema || !current || current.entryId !== entryId || request !== overrideRequest.current) return
     setOverrideSchema(loadedSchema)
-    const previousMapping = draft.targetOverride?.fieldMapping || config.fieldMapping
+    const previousMapping = current.targetOverride?.fieldMapping || config.fieldMapping
     scheduleDraft({
-      ...draft,
+      ...current,
       targetOverride: {
-        deckName: draft.targetOverride?.deckName || config.deckName,
+        ...current.targetOverride,
+        deckName: current.targetOverride?.deckName || config.deckName,
         modelName,
         fieldMapping: defaultFieldMapping(loadedSchema.fields, previousMapping),
       },
@@ -1124,6 +1127,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
     scheduleDraft({
       ...draft,
       targetOverride: {
+        ...draft.targetOverride,
         deckName: draft.targetOverride?.deckName || config.deckName,
         modelName: draft.targetOverride?.modelName || config.modelName,
         fieldMapping: { ...previous, ...update },
@@ -1133,6 +1137,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
 
   function clearOverride() {
     if (!draft) return
+    ++overrideRequest.current
     const { targetOverride: _, ...withoutOverride } = draft
     setOverrideOpen(false)
     setOverrideModels([])
@@ -1211,7 +1216,8 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         await persistDraft(draft, false)
         const sessionResult = await api.post<SourceSaveResult>(
           `/backend/sessions/${sessionId}/current/commit`,
-          { action: isDuplicate ? 'update' : 'create', removeTags, flag, entryId: draft.entryId },
+          { action: isDuplicate ? 'update' : 'create', removeTags, flag, entryId: draft.entryId,
+            routingToken: isDuplicate ? undefined : (preview?.target.routingToken ?? automaticRoute?.routingToken) },
         )
         result = sessionResult
         nextSession = sessionResult.session
@@ -1365,6 +1371,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
       </header>
 
       <Notice message={error ? { tone: 'error', text: error } : null} />
+      {!pendingRemoval && !isDuplicate && routingError ? <div className="inline-error" role="alert">{routingError}</div> : null}
 
       {completed ? (
           <section className="completion-card"><p className="eyebrow">{isReview ? 'REVIEW COMPLETE' : 'SOURCE EMPTY'}</p><h1>Everything here is accounted for.</h1><p>{isReview ? 'Return home to choose another review.' : 'This source has no pending words. Reload after adding vocabulary, or choose another source.'}</p>{notice ? <p className="completion-card__notice">{notice}</p> : null}<button className="button button--primary" type="button" onClick={() => void exitWorkspace()}>Return home</button></section>
@@ -1380,7 +1387,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         <>
           <section className="word-banner">
             <div><p className="eyebrow">CURRENT {session.mode === 'review' ? 'CARD' : 'WORD'}</p><h1>{currentWord}</h1>{draft?.sourceWord && draft.sourceWord !== draft.word ? <p>Imported as: {draft.sourceWord}</p> : null}</div>
-            <div className="word-banner__meta"><span>{session.completedCount} completed</span><span>Position {(session.current?.position ?? session.completedCount) + 1}</span><span className={draft?.targetOverride ? 'word-banner__target word-banner__target--override' : 'word-banner__target'}>{draft?.targetOverride ? 'One-card deck' : 'Deck'}: {cardTarget.deckName}</span><span className={draft?.targetOverride ? 'word-banner__target word-banner__target--override' : 'word-banner__target'}>{draft?.targetOverride ? 'One-card note type' : 'Note type'}: {cardTarget.modelName}</span>{isDuplicate ? <b>Existing note found</b> : <b>New note</b>}</div>
+            <div className="word-banner__meta"><span>{session.completedCount} completed</span><span>Position {(session.current?.position ?? session.completedCount) + 1}</span><span className="word-banner__target">{isDuplicate ? 'Existing decks retained' : `Deck: ${preview?.target.deckName || automaticRoute?.deckName || 'resolving…'}`}</span><span className="word-banner__target">Note type: {cardTarget.modelName}</span>{isDuplicate ? <b>Existing note found</b> : <b>{preview?.target.routingOrigin || automaticRoute?.routingOrigin || 'New note'}</b>}</div>
           </section>
 
           {existingEnglish && existingEnglish !== currentWord ? <p className="muted">Existing English: <strong>{existingEnglish}</strong> — kept when updating this note.</p> : null}
@@ -1422,7 +1429,11 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
             <aside className="preview-column">
               <section className="panel preview-panel">
                 <div className="panel__heading"><div><p className="eyebrow">SERVER PREVIEW</p><h2>Card payload</h2></div><button className="button button--secondary" type="button" disabled={previewing || !draft || !cardReady} onClick={() => void requestPreview()}>{previewing ? 'Building...' : 'Refresh preview'}</button></div>
-                {preview ? <><div className="preview-target-row"><div className="preview-target"><span>{preview.target.isOverride ? 'One-card target' : 'Batch target'}: <b>{preview.target.deckName}</b> / {preview.target.modelName}</span></div>{!isDuplicate && session.mode === 'add' ? <button className="button button--secondary preview-target__override" type="button" onClick={() => void openOverride()}>Override destination</button> : null}</div><div className="card-preview"><span className="card-preview__label">{preview.word}</span>{preview.selectedImage?.previewUrl ? <img className="card-preview__image" src={preview.selectedImage.previewUrl} alt="Selected picture in card preview" /> : null}<div className="card-preview__translation" dangerouslySetInnerHTML={{ __html: preview.translationHtml || '<span class="empty-preview">No selected translation</span>' }} /><div className="card-preview__footer"><span>{preview.audioFile}</span><span>{preview.tags.length ? preview.tags.join(', ') : 'No tags'}</span></div></div><div className="field-payload">{Object.entries(preview.fields).map(([field, value]) => <div key={field}><span>{field}</span><code>{value || '(empty)'}</code></div>)}</div></> : <EmptyState title="Preview waits for configuration" text="Select a deck, model, and field mapping. The preview is generated by the backend, not recreated in the browser." />}
+                {!isDuplicate && session.mode === 'add' ? <div className="override-actions">
+                  {!preview ? <button className="button button--secondary" type="button" disabled={!draft || busy} onClick={() => void openOverride()}>Override destination</button> : null}
+                  {draft?.targetOverride ? <button className="text-button" type="button" onClick={clearOverride}>Use automatic routing</button> : null}
+                </div> : null}
+                {preview ? <><div className="preview-target-row"><div className="preview-target"><span>{preview.target.routingOrigin ?? 'Target'}: <b>{preview.target.deckName}</b> / {preview.target.modelName}</span></div>{!isDuplicate && session.mode === 'add' ? <button className="button button--secondary preview-target__override" type="button" onClick={() => void openOverride()}>Override destination</button> : null}</div><div className="card-preview"><span className="card-preview__label">{preview.word}</span>{preview.selectedImage?.previewUrl ? <img className="card-preview__image" src={preview.selectedImage.previewUrl} alt="Selected picture in card preview" /> : null}<div className="card-preview__translation" dangerouslySetInnerHTML={{ __html: preview.translationHtml || '<span class="empty-preview">No selected translation</span>' }} /><div className="card-preview__footer"><span>{preview.audioFile}</span><span>{preview.tags.length ? preview.tags.join(', ') : 'No tags'}</span></div></div><div className="field-payload">{Object.entries(preview.fields).map(([field, value]) => <div key={field}><span>{field}</span><code>{value || '(empty)'}</code></div>)}</div></> : <EmptyState title="Preview waits for configuration" text="Choose translations and preview the automatically routed note." />}
               </section>
 
               {existing ? <section className="panel duplicate-panel"><div className="panel__heading"><div><p className="eyebrow">EXISTING ANKI NOTE #{existing.noteId}</p><h2>Update in place</h2></div><span className="duplicate-badge">Scheduling safe</span></div>{existing.modelName !== cardTarget.modelName ? <div className="inline-error">This note uses <b>{existing.modelName}</b>. Select that model to update; note-type changes are intentionally blocked.</div> : null}<p className="muted">The English field stays locked. Changed fields will be updated on this existing note instead of creating a replacement.</p><div className="diff-list">{existing.fieldDiff?.length ? existing.fieldDiff.map((difference) => <div className={`diff-row ${difference.changed ? 'diff-row--changed' : ''}`} key={difference.field}><strong>{difference.field}</strong><div><span>Current</span><div className="diff-html" dangerouslySetInnerHTML={{ __html: difference.existing || '<i>(empty)</i>' }} /></div><div><span>Proposed</span><div className="diff-html" dangerouslySetInnerHTML={{ __html: difference.proposed || '<i>(empty)</i>' }} /></div></div>) : Object.entries(existing.fields).map(([field, value]) => <div className="diff-row" key={field}><strong>{field}</strong><div className="diff-html" dangerouslySetInnerHTML={{ __html: value || '<i>(empty)</i>' }} /></div>)}</div></section> : null}
@@ -1437,8 +1448,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
             sessionId={sessionId as string}
             entryId={String(session.current?.id)}
             currentWord={currentWord}
-            initialDeckName={config.deckName}
-            initialModelName={config.modelName}
+            source={session.source}
             decks={decks}
             models={models}
             onClose={() => setCustomCardOpen(false)}

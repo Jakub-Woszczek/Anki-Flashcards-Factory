@@ -11,6 +11,7 @@ from backend.storage import SessionStore
 from backend.word_completion import VerificationError, WordCompletion
 from backend.word_list import append_word, atomic_write
 from external_apis.diki_resources import NoAudio
+from tests.completion_helpers import IsolatedRouting
 from tools.clean_words_to_add import clean
 
 
@@ -104,6 +105,7 @@ class TestWordCompletion(TestCase):
         self.anki = MemoryAnki()
         self.service: Any = FactoryService.__new__(FactoryService)
         self.service.completions = self.store
+        self.service.routing = IsolatedRouting()
         self.service.anki = self.anki
         self.service.notes = Mock()
         self.service.notes.get_note_id.return_value = None

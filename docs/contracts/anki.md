@@ -1,6 +1,6 @@
 # Anki integration and existing collection structure
 
-Last updated: 2026-11-28.
+Last updated: 2026-11-29.
 
 Status: live inventory with owner-confirmed deck history, default note type, image
 candidate semantics, and missing-entry definition. Other behavior is still being clarified.
@@ -25,10 +25,70 @@ compatibility audit. No Anki data, templates, tags, decks, or sync state were ch
 
 ## Deck context
 
-The collection has an `English` hierarchy containing numbered groups (`1#`–`9#`,
-`A1`–`A9`, `B1`–`B9`), image-labelled groups (`C2[Obrazkowe]`–`C8[Obrazkowe]`),
-`C9`, `D1`, `books-IT1`, `Diki_missing`, `test`, and `toSort`. It also has a
-`Domyślna` deck.
+### Current organization — 2026-11-29
+
+The owner consolidated the historical batches into the following decks. All names
+below are under `English::`; counts are the verified post-migration snapshot.
+
+| Deck | Current contents | Cards |
+| --- | --- | ---: |
+| `1#` | Original numbered batches: English ↔ Polish vocabulary + audio | 464 |
+| `2#` | Former A batches: English ↔ Polish vocabulary + audio | 486 |
+| `3#` | Former B batches: English ↔ Polish vocabulary + audio | 718 |
+| `4#-books-IT` | IT-book vocabulary: English ↔ Polish + audio | 202 |
+| `5#-image-recall` | `TEMP Image recall`: image prompt → image answer | 44 |
+| `6#-wiht-picture` | `Basic [reverse+audio+image]`: picture + Polish → English + audio | 376 |
+| `7#` | Former C9: English ↔ Polish vocabulary + audio | 498 |
+| `8#` | Former D1: 1,436 vocabulary + audio cards and one picture + Polish → English + audio card | 1,437 |
+| `Diki_missing` | Words/phrases missing from Diki; `Basic dikiMiss [+image]`, English → translation field | 42 |
+
+`toSort` contains two vocabulary + audio cards. `9#`, `test`, and `Domyślna` are
+empty; the `English` parent has no cards directly inside it. Collection totals are
+**4,269 cards from 2,366 notes**. Deck spelling above preserves the owner's names.
+
+This table records current collection organization, not a restriction on each
+deck's allowed note types. Separately approved creation defaults are defined in
+[Default routing for new notes](#default-routing-for-new-notes). Existing-note
+deck-preservation rules below still apply. The earlier inventory
+and note-type counts elsewhere on this page remain dated historical snapshots.
+See the [migration record](../features/maintenance-and-tooling.md#collection-deck-consolidation--2026-11-29)
+for the moves, empty-deck deletion, and verification.
+
+## Default routing for new notes
+
+Owner-approved and implemented 2026-11-29. Global initial destinations are:
+`Basic [reverse+audio]` → `English::8#`, `Basic [reverse+audio+image]` →
+`English::6#-wiht-picture`, `TEMP Image recall` → `English::5#-image-recall`,
+and `Basic dikiMiss [+image]` → `English::Diki_missing`. The home-screen
+**Default routing** dialog edits these and per-source/per-note-type overrides.
+
+For creation, determine the effective note type first, including picture selection.
+An explicit one-card deck override wins over that source's rule for the type, which
+wins over the global rule. Removing a picture restores ordinary model-based routing.
+A source may route normal vocabulary into its book deck while picture notes inherit
+the global picture deck. Unset source rules inherit; future decks must be created
+in Anki and explicitly selected, not guessed or created automatically.
+
+Custom-card creation initially selects `Basic dikiMiss [+image]` and its route,
+with the current word prefilled. Its manual deck/type controls remain one-card
+overrides. Existing-note updates preserve their actual per-card decks and do not
+apply creation routing. Previously saved queue deck names no longer route new notes;
+drafts and completed save history are retained.
+
+Settings bind destinations to deck IDs within an Anki profile. Renames remain
+valid; deleted destinations require correction and never bind a same-name replacement
+silently. Preview and commit share resolution and reject changed-target tokens;
+in-flight save recovery retains the original destination. See
+[routing details, storage, and code map](../features/anki-target-routing.md).
+
+## Historical deck context
+
+### Historical organization — 2026-11-17
+
+At the original inspection, the collection had an `English` hierarchy containing
+numbered groups (`1#`–`9#`, `A1`–`A9`, `B1`–`B9`), image-labelled groups
+(`C2[Obrazkowe]`–`C8[Obrazkowe]`), `C9`, `D1`, `books-IT1`, `Diki_missing`,
+`test`, and `toSort`. It also had a `Domyślna` deck.
 
 ### Owner-confirmed organization and rationale
 
@@ -106,9 +166,10 @@ saves the complete note. A chosen image uses the existing
 within 800 × 800 pixels with preserved aspect ratio and no upscaling; one local
 Anki media reference is written to its image field. Diki images use a plain
 `<img>` tag, retaining provenance in cache metadata/picker rather than a card
-footer; external-provider images also include creator/source credits. The
-batch target remains independent, and removing the optional image restores the
-ordinary effective target. Media bytes are verified during note read-back.
+footer; external-provider images also include creator/source credits. Since
+2026-11-29, selecting/removing a picture also resolves the corresponding model's
+source/global destination, retaining an explicit one-card deck override. Media
+bytes are verified during note read-back.
 See [image authoring](../features/image-authoring.md) for workflow and recovery.
 
 Existing-note image enrichment and migration remain separately deferred. The

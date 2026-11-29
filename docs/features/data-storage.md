@@ -1,6 +1,6 @@
 # Separate code and durable data
 
-Last updated: 2026-11-28. Status: implemented and local migration completed.
+Last updated: 2026-11-29. Status: implemented and local migration completed.
 
 ## Configuration and ownership
 
@@ -36,7 +36,7 @@ All paths below are relative to the configured data root:
 | Path | Role | Data Git policy |
 | --- | --- | --- |
 | `words_to_add/` | Main/book consuming queues | Track |
-| `anki_flashcards_factory.sqlite3` | Workspace settings/drafts, index, save/removal recovery | Track |
+| `anki_flashcards_factory.sqlite3` | Workspace settings/drafts, profile-scoped deck routing, index, save/removal recovery | Track |
 | `diki_cache/html/`, `diki_cache/audio/` | Retained raw HTML and MP3 snapshots | **Track both** |
 | `diki_cache/index.sqlite3` | Digests/provenance, discovery, retries, cooldowns, pacing, request history | Track |
 | `diki_cache/coverage/inventory.json` | Saved existing-note inventory: note IDs/English values/models/errors and preparation word list; refreshed by explicit export or startup reconciliation | Track |

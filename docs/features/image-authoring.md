@@ -15,8 +15,10 @@ closing retains the current choice, including no choice. The existing
 A selected image changes only this new note's effective type to the existing
 `Basic [reverse+audio+image]`, with fields `en_word`, `pl_translation`, `audio_en`,
 and `image`. Its existing image + Polish → English + audio template is used.
-The batch target and any ordinary per-note override remain available when the
-image is removed. Existing-note conversion/enrichment is separately deferred.
+Since 2026-11-29, its destination follows the effective note type's source/global
+[routing rule](anki-target-routing.md); an explicit one-card deck override wins.
+Removing the image restores the ordinary effective type and its route. Existing-note
+conversion/enrichment is separately deferred.
 The `IMAGE` candidate tag is not a requirement or an automatic migration signal.
 
 ### Diki pictures first

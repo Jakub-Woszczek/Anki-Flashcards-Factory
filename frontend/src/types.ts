@@ -32,6 +32,8 @@ export type FieldMapping = {
 
 export type TargetOverride = {
   deckName?: string
+  deckId?: number
+  profile?: string
   modelName?: string
   fieldMapping?: FieldMapping
 }
@@ -137,7 +139,31 @@ export type Preview = {
     modelName: string
     fieldMapping: FieldMapping
     isOverride: boolean
+    routingToken?: string
+    routingOrigin?: string
+    deckId?: number
+    profile?: string
   }
+}
+
+export type ResolvedRouting = {
+  deckId: number
+  deckName: string
+  modelName: string
+  profile: string
+  routingOrigin: string
+  routingToken: string
+}
+
+export type RoutingReference = { deckId: number | null; deckName: string; missing: boolean }
+export type RoutingSettings = {
+  profile: string
+  revision: number
+  models: string[]
+  decks: Array<{ id: number; name: string }>
+  sourceFiles: string[]
+  global: Record<string, RoutingReference>
+  sources: Record<string, Record<string, RoutingReference>>
 }
 
 export type ExistingNote = {

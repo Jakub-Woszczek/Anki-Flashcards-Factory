@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from backend.image_workflow import ImageWorkflow
 from backend.note_index import NotesDatabase
+from backend.routing import NORMAL_MAPPING, NORMAL_MODEL, DeckRouting, RoutingError
 from backend.storage import SessionStore, SourceChanged
 from backend.word_completion import VerificationError, WordCompletion
 from external_apis.anki_connect import AnkiConnect
@@ -43,6 +44,8 @@ def source_action(method):
             raise ServiceError("Source workspace was not found", 404) from error
         except SourceChanged as error:
             raise ServiceError(str(error), 409) from error
+        except VerificationError as error:
+            raise ServiceError(str(error), 503) from error
         except (OSError, UnicodeError, sqlite3.Error) as error:
             raise ServiceError(
                 f"Source operation failed; reload before continuing. {error}", 503
@@ -54,6 +57,7 @@ def source_action(method):
 class FactoryService(ImageWorkflow):
     def __init__(self):
         self.sessions = SessionStore()
+        self.routing = DeckRouting(self.sessions.path)
         self.notes = NotesDatabase()
         self.completions = WordCompletion()
         self.diki = DikiApi()
@@ -249,6 +253,9 @@ class FactoryService(ImageWorkflow):
                 save = self.completions.completed_for_entry(session_id, session["current"]["id"])
                 if save:
                     session["pendingRemoval"] = self._source_save_result(save)
+            session["deckName"] = None
+            session["modelName"] = session["modelName"] or NORMAL_MODEL
+            session["fieldMapping"] = session["fieldMapping"] or dict(NORMAL_MAPPING)
             return session
         except KeyError as error:
             raise ServiceError("Session was not found", 404) from error
@@ -258,7 +265,23 @@ class FactoryService(ImageWorkflow):
             raise ServiceError(f"Could not read source file: {error}", 503) from error
 
     def list_sessions(self):
-        return self.sessions.list_sessions()
+        return [{**s, "deckName": None} for s in self.sessions.list_sessions()]
+
+    def routing_settings(self):
+        return self.routing.settings(self.anki, [s["source"] for s in self.list_sessions()])
+
+    def save_routing(self, request):
+        return self.routing.save(
+            self.anki,
+            [s["source"] for s in self.list_sessions()],
+            request.profile,
+            request.revision,
+            request.globalRules,
+            request.sourceRules,
+        )
+
+    def resolve_routing(self, source, model, override=None):
+        return self.routing.resolve(self.anki, source, model, override)
 
     def update_session(self, session_id: str, **values):
         try:
@@ -307,7 +330,7 @@ class FactoryService(ImageWorkflow):
         existing_note_id = current.get("noteId") or (
             self._find_existing_note_id(
                 word,
-                self._card_target(session, previous) if preserve_draft else session,
+                self._card_target(session, previous if preserve_draft else {}),
                 case_sensitive=result.case_sensitive,
                 matching_headwords=result.matching_headwords,
             )
@@ -395,11 +418,13 @@ class FactoryService(ImageWorkflow):
         override_mapping = override.get("fieldMapping")
         target = {
             "deckName": override.get("deckName") or session["deckName"],
-            "modelName": override.get("modelName") or session["modelName"],
+            "modelName": override.get("modelName") or session.get("modelName") or NORMAL_MODEL,
             "fieldMapping": override_mapping
             if isinstance(override_mapping, dict)
-            else session["fieldMapping"],
-            "isOverride": bool(override.get("deckName") or override.get("modelName")),
+            else session.get("fieldMapping") or dict(NORMAL_MAPPING),
+            "isOverride": bool(
+                override.get("deckId") or override.get("deckName") or override.get("modelName")
+            ),
         }
         if draft.get("selectedImage"):
             from external_apis.image_resources import IMAGE_MAPPING, IMAGE_MODEL
@@ -408,6 +433,41 @@ class FactoryService(ImageWorkflow):
                 raise ServiceError("Image-note conversion is only available for new notes", 409)
             target.update(modelName=IMAGE_MODEL, fieldMapping=dict(IMAGE_MAPPING), isOverride=True)
         return target
+
+    def _creation_target(self, session, draft, token=None):
+        pending = self._pending_target(session)
+        if pending:
+            return pending
+        target = self._card_target(session, draft)
+        target.update(
+            self.resolve_routing(
+                session.get("source"), target["modelName"], draft.get("targetOverride")
+            )
+        )
+        DeckRouting.check_token(target, token)
+        return target
+
+    def _pending_target(self, session, reason="create"):
+        if not session.get("id") or not session.get("current"):
+            return None
+        pending = self.completions.inflight_for_entry(session["id"], session["current"]["id"])
+        if pending:
+            if pending["reason"] != reason:
+                raise ServiceError(
+                    f"Finish the earlier {pending['reason']} save for this entry before switching actions",
+                    409,
+                )
+            if self.completions.profile(self.anki) != pending["profile"]:
+                raise ServiceError("Anki profile differs from the unfinished save", 409)
+            return json.loads(pending["intent_json"]).get("target")
+        return None
+
+    def _update_target(self, session, draft):
+        return {
+            **self._card_target(session, draft),
+            "deckName": "",
+            "routingOrigin": "existing decks retained",
+        }
 
     def _field_payload(
         self,
@@ -439,8 +499,8 @@ class FactoryService(ImageWorkflow):
         return fields, translation_html, selected_groups
 
     def _validate_schema(self, target: dict[str, Any], fields: dict[str, str]):
-        if not target["deckName"] or not target["modelName"]:
-            raise ServiceError("Choose an Anki deck and note type before saving")
+        if not target["modelName"]:
+            raise ServiceError("Choose an Anki note type before saving")
         schema = self.anki.model_schema(target["modelName"])
         if schema is None:
             raise ServiceError(self.anki.last_error or "Anki note type could not be read", 503)
@@ -459,7 +519,11 @@ class FactoryService(ImageWorkflow):
         if not draft:
             raise ServiceError("Look up or load the current card before previewing")
         fields, translation_html, selected_groups = self._field_payload(session, draft)
-        target = self._card_target(session, draft)
+        target = (
+            self._update_target(session, draft)
+            if draft.get("existingNoteId")
+            else self._creation_target(session, draft)
+        )
         self._lock_preview_english(
             fields, target, session["current"].get("noteId") or draft.get("existingNoteId")
         )
@@ -603,12 +667,14 @@ class FactoryService(ImageWorkflow):
             with self.completions.lock():
                 self._validate_source_entry(source_entry)
                 profile = self.completions.profile(self.anki)
+                if target.get("profile") is not None and target["profile"] != profile:
+                    raise VerificationError("Anki profile changed after destination resolution")
                 save, resumed = self.completions.prepare(
                     profile,
                     word,
                     intent,
                     action,
-                    expected={"mediaPreparing": True} if image_selection else None,
+                    expected={"mediaPreparing": True} if action == "create" else None,
                 )
                 if (
                     resumed
@@ -748,9 +814,17 @@ class FactoryService(ImageWorkflow):
                 "tags": tags,
                 "sourceEntry": source_entry,
             }
+            if "deckId" in target:
+                expected["deckId"] = target["deckId"]
             if image_media:
                 expected["imageMedia"] = image_media
             self.completions.expect(save_id, expected)
+            try:
+                DeckRouting.validate_target(self.anki, target)
+            except RoutingError:
+                # No addNote was submitted; a corrected route may be retried safely.
+                self.completions.expect(save_id, {"mediaPreparing": True})
+                raise
             note_id = self.anki.add_note(target["deckName"], target["modelName"], fields, tags)
             if type(note_id) is not int or note_id <= 0:
                 raise ServiceError(self.anki.last_error or "Anki rejected the new note", 409)
@@ -907,6 +981,7 @@ class FactoryService(ImageWorkflow):
         flag: int | None,
         *,
         entry_id: str | None = None,
+        routing_token: str | None = None,
     ):
         session = self.sessions.require_current(session_id, entry_id)
         current = session["current"]
@@ -920,7 +995,11 @@ class FactoryService(ImageWorkflow):
         if draft.get("selectedImage") and action != "create":
             raise ServiceError("Image selection is available when creating a new note", 409)
 
-        target = self._card_target(session, draft)
+        target = (
+            self._update_target(session, draft)
+            if action == "update"
+            else self._creation_target(session, draft, routing_token)
+        )
         fields, _, _ = self._field_payload(session, draft)
         self._validate_schema(target, fields)
         word = self._draft_word(draft, current)
@@ -963,11 +1042,14 @@ class FactoryService(ImageWorkflow):
     def create_custom_card(
         self,
         session_id: str,
-        deck_name: str,
+        deck_name: str | None,
         model_name: str,
         fields: dict[str, str],
         *,
         entry_id: str | None = None,
+        deck_id: int | None = None,
+        routing_profile: str | None = None,
+        routing_token: str | None = None,
     ):
         session = self.sessions.require_current(session_id, entry_id)
         current = session["current"]
@@ -977,6 +1059,20 @@ class FactoryService(ImageWorkflow):
             raise ServiceError("Custom cards can only be created from an add queue", 409)
         if self.completions.completed_for_entry(session_id, current["id"]):
             return self.retry_source_removal(session_id, entry_id=current["id"])
+
+        pending_target = self._pending_target(session, "custom")
+        target = pending_target or self.resolve_routing(
+            session["source"],
+            model_name,
+            {
+                "deckName": deck_name,
+                "deckId": deck_id,
+                "profile": routing_profile,
+            },
+        )
+        if not pending_target:
+            DeckRouting.check_token(target, routing_token)
+        deck_name = target["deckName"]
 
         schema = self.anki.model_schema(model_name)
         if schema is None:
@@ -1000,6 +1096,8 @@ class FactoryService(ImageWorkflow):
                 "source": session["source"],
             },
         }
+        if "deckId" in target:
+            expected["deckId"] = target["deckId"]
         try:
             with self.completions.lock():
                 profile = self.completions.profile(self.anki)
@@ -1008,6 +1106,7 @@ class FactoryService(ImageWorkflow):
                     queue_word,
                     {
                         **expected,
+                        "target": target,
                         "sourceEntry": {
                             "sessionId": session_id,
                             "entryId": current["id"],
@@ -1015,13 +1114,25 @@ class FactoryService(ImageWorkflow):
                         },
                     },
                     "custom",
-                    expected=expected,
+                    expected={"mediaPreparing": True},
                 )
+                if (
+                    resumed
+                    and not save["note_id"]
+                    and json.loads(save["expected_json"]).get("mediaPreparing")
+                ):
+                    resumed = False
                 if resumed:
                     self.completions.recover(self.anki, save)
                     note_id = self.completions.get(save["id"])["note_id"]
                 else:
                     self.sessions.require_current(session_id, current["id"])
+                    try:
+                        DeckRouting.validate_target(self.anki, target)
+                    except RoutingError:
+                        self.completions.expect(save["id"], {"mediaPreparing": True})
+                        raise
+                    self.completions.expect(save["id"], expected)
                     note_id = self.anki.add_note(deck_name, model_name, note_fields)
                     if type(note_id) is not int or note_id <= 0:
                         raise ServiceError(
@@ -1250,7 +1361,11 @@ class FactoryService(ImageWorkflow):
             "current": {},
         }
         fields, translation_html, selected_groups = self._field_payload(pseudo_session, draft)
-        target = self._card_target(pseudo_session, draft)
+        target = (
+            self._update_target(pseudo_session, draft)
+            if draft.get("existingNoteId")
+            else self._creation_target(pseudo_session, draft)
+        )
         word = self._draft_word(draft, pseudo_session["current"])
         self._lock_preview_english(fields, target, draft.get("existingNoteId"))
         return {
@@ -1281,7 +1396,11 @@ class FactoryService(ImageWorkflow):
             "fieldMapping": field_mapping,
             "current": {},
         }
-        target = self._card_target(pseudo_session, draft)
+        target = (
+            self._update_target(pseudo_session, draft)
+            if action == "update"
+            else self._creation_target(pseudo_session, draft)
+        )
         fields, _, _ = self._field_payload(pseudo_session, draft)
         self._validate_schema(target, fields)
         word = self._draft_word(draft, pseudo_session["current"])

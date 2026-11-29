@@ -1,6 +1,6 @@
 # Vocabulary sources and queue lifecycle
 
-Last updated: 2026-11-28.
+Last updated: 2026-11-29.
 
 Status: file-backed processing implemented as `Q-001`. The owner approved the
 implementation and the UI simplifications below after the handbook walkthrough.
@@ -45,9 +45,15 @@ explicitly retired these browser capabilities:
 - Homepage queue editing, add/delete/reorder, and diff UI.
 - Deleting saved queues through the homepage.
 
-There is one persisted workspace association per source file. Anki target settings
+There is one persisted workspace association per source file. Note-type/field settings
 and an optional unfinished-word draft can persist independently of pending words.
 There is no SQLite pending-word/order mirror.
+
+Since 2026-11-29, new notes use [note-type routing](anki-target-routing.md): global
+destinations, optional per-source/per-type rules, then explicit one-card overrides.
+The old queue deck setting no longer selects a destination. Normal vocabulary can
+go into a source's book deck while optional picture notes inherit the global picture
+deck. Custom cards initially select the missing-Diki type and its destination.
 
 ## Completion actions
 

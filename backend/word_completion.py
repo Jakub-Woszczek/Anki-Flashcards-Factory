@@ -62,6 +62,10 @@ class WordCompletion:
             columns = {row[1] for row in db.execute("PRAGMA table_info(word_saves)")}
             if "confirmation_warning" not in columns:
                 db.execute("ALTER TABLE word_saves ADD COLUMN confirmation_warning TEXT")
+            if "intent_json" not in columns:
+                db.execute(
+                    "ALTER TABLE word_saves ADD COLUMN intent_json TEXT NOT NULL DEFAULT '{}'"
+                )
 
     @contextmanager
     def connect(self):
@@ -84,6 +88,14 @@ class WordCompletion:
         digest = hashlib.sha256(
             json.dumps(intent, sort_keys=True, ensure_ascii=False).encode()
         ).hexdigest()
+        source = intent.get("sourceEntry")
+        if source:
+            inflight = self.inflight_for_entry(source["sessionId"], source["entryId"])
+            if inflight and (inflight["profile"] != profile or inflight["intent"] != digest):
+                raise VerificationError(
+                    "An earlier save for this entry is unresolved. Restore its original "
+                    "content and target before retrying; check Anki before changing the save."
+                )
         with self.connect() as db:
             row = db.execute(
                 """SELECT * FROM word_saves
@@ -97,8 +109,8 @@ class WordCompletion:
             save_id = str(uuid.uuid4())
             db.execute(
                 """INSERT INTO word_saves
-                (id,profile,word,intent,reason,note_id,expected_json,created_at)
-                VALUES (?,?,?,?,?,?,?,?)""",
+                (id,profile,word,intent,reason,note_id,expected_json,created_at,intent_json)
+                VALUES (?,?,?,?,?,?,?,?,?)""",
                 (
                     save_id,
                     profile,
@@ -108,9 +120,25 @@ class WordCompletion:
                     note_id,
                     json.dumps(expected or {}, ensure_ascii=False),
                     utc_now(),
+                    json.dumps(intent, ensure_ascii=False),
                 ),
             )
         return self.get(save_id), False
+
+    def inflight_for_entry(self, session_id, entry_id):
+        with self.connect() as db:
+            rows = db.execute(
+                """SELECT * FROM word_saves WHERE state IN ('pending','submitted')
+                AND json_extract(intent_json, '$.sourceEntry.sessionId')=?
+                AND json_extract(intent_json, '$.sourceEntry.entryId')=?
+                ORDER BY created_at DESC""",
+                (session_id, entry_id),
+            ).fetchall()
+        for row in rows:
+            expected = json.loads(row["expected_json"])
+            if not expected.get("mediaPreparing"):
+                return dict(row)
+        return None
 
     def get(self, save_id):
         with self.connect() as db:
@@ -257,6 +285,21 @@ class WordCompletion:
                     "Saved Anki image differs from the selected image; word retained"
                 )
         if "cardDecks" in expected or expected.get("deckName"):
+            expected_deck = expected.get("deckName")
+            if "deckId" in expected:
+                deck_names = anki.invoke("deckNamesAndIds")
+                if anki.last_error or not isinstance(deck_names, dict):
+                    raise ConfirmationUnavailable(
+                        "the app could not fetch deck identities (deckNamesAndIds): "
+                        f"{anki.last_error or 'invalid response'}. Deck placement could not be verified."
+                    )
+                expected_deck = next(
+                    (name for name, id_ in deck_names.items() if id_ == expected["deckId"]), None
+                )
+                if expected_deck is None:
+                    raise VerificationError(
+                        "The saved note's expected destination deck was deleted"
+                    )
             cards = anki.get_note_cards(note_id)
             if anki.last_error:
                 raise ConfirmationUnavailable(
@@ -268,7 +311,7 @@ class WordCompletion:
             elif "cardDecks" in expected:
                 if WordCompletion.card_decks(cards) != expected["cardDecks"]:
                     differences.append("card decks")
-            elif any(card.get("deckName") != expected["deckName"] for card in cards):
+            elif any(card.get("deckName") != expected_deck for card in cards):
                 differences.append("deck")
         if differences:
             raise VerificationError(
