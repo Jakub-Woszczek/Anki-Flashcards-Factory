@@ -126,21 +126,14 @@ class RemotePreparation:
 
     def reconcile(self, client, resources):
         self._update(submission="submitting", submissionError=None)
-        lists = discover_lists(self.words_dir, entry_limit=BUFFER_ENTRIES)
+        lists = discover_lists(self.words_dir, buffer_entries=BUFFER_ENTRIES)
         errors = [f"{source.name}: {source.error}" for source in lists if source.error]
         invalid = sum(source.invalid for source in lists)
-        words = list(dict.fromkeys(word for source in lists for word in source.words))
+        words = list(dict.fromkeys(word for source in lists for word in source.buffer_words))
         result = client.submit(words, resources, priority="buffer", remember=True)
         queued = result["queued"]
         self._update(queued=self.status()["queued"] + queued)
-        try:
-            form_result = client.submit_verb_audio(words, resources, remember=True)
-            self._update(queued=self.status()["queued"] + form_result["queued"])
-        except RemoteStopped:
-            raise
-        except RemoteError as error:
-            # An older worker can continue filling HTML coverage during rollout.
-            errors.append(str(error))
+        self._submit_source_media(client, resources, words, "buffer", errors)
         inventory = self.inventory_loader()
         self._update(
             coverageAvailable=inventory.get("available", True),
@@ -154,12 +147,40 @@ class RemotePreparation:
                 coverage, resources, html_only=True, priority="coverage", remember=True
             )
             self._update(queued=self.status()["queued"] + result["queued"])
+        remaining = list(
+            dict.fromkeys(word for source in lists for word in source.words if word not in window)
+        )
+        if remaining:
+            try:
+                client.require_source_backlog()
+                result = client.submit(
+                    remaining, resources, priority="source_backlog", remember=True
+                )
+                self._update(queued=self.status()["queued"] + result["queued"])
+                self._submit_source_media(client, resources, remaining, "source_backlog", errors)
+            except RemoteStopped:
+                raise
+            except RemoteError as error:
+                errors.append(str(error))
         if invalid:
-            errors.append(f"{invalid} invalid buffer entries need review")
+            errors.append(f"{invalid} invalid source entries need review")
         self._update(
             submission="idle",
             submissionError="; ".join(errors) if errors else None,
         )
+
+    def _submit_source_media(self, client, resources, words, priority, errors):
+        if not words:
+            return
+        for submit in (client.submit_verb_audio, client.submit_images):
+            try:
+                result = submit(words, resources, priority=priority, remember=True)
+                self._update(queued=self.status()["queued"] + result["queued"])
+            except RemoteStopped:
+                raise
+            except RemoteError as error:
+                # Unsupported media must not prevent ordinary HTML preparation.
+                errors.append(str(error))
 
     def _startup_drain(self):
         client = None

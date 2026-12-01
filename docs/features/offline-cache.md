@@ -1,8 +1,8 @@
 # Diki cache and background preparation
 
-Last updated: 2026-11-24.
+Last updated: 2026-12-01.
 
-Specification status: first 100 pending entries per file, buffer-first priority,
+Specification status: full source-file preparation with first-100 buffers,
 saved-first existing-note HTML inventory, and rolling-snapshot retention confirmed.
 Automatic remote scheduling is implemented; worker rollout and actual full
 inventory population are separate operational steps.
@@ -20,8 +20,9 @@ retention, and interactive/background request isolation remain unchanged.
 
 The optional [remote downloader](remote-downloads.md) shares the Mac cache and owns
 a separate durable remote queue/budgets. Its original manual path was verified live.
-Automatic scheduling now submits bounded source windows, fills missing inventory
-HTML, and performs one startup drain with immediate background import/ACK. See
+Automatic scheduling now submits first-100 source buffers, missing inventory HTML,
+then the remaining source words, and performs one startup drain with immediate
+background import/ACK. Both source tiers include Diki pictures and form recordings. See
 [ADR 0009](../decisions/0009-remote-preparation-scheduling.md).
 
 ## Purpose 1: process pending words offline
@@ -52,7 +53,8 @@ Polish alternatives with stored content.
 Repeated checks, tests, and future refinement work should reuse downloaded HTML
 instead of downloading it on every run. Retaining raw source allows changed parser
 or contract logic to run against the same local material. The saved existing-note
-backlog requests HTML only; recordings are requested for pending-word buffers.
+backlog requests HTML only; recordings and direct Diki pictures are prepared for
+both pending-word source tiers.
 
 This dataset supports future checks; it does not mean that compatibility audits,
 bulk migration, or complete existing-note coverage already exist. The current
@@ -92,7 +94,7 @@ The [research](../../research.md) retains investigation history; some early
 decisions were superseded by later fetching changes. Implemented automatic
 scheduling is documented in [remote preparation](remote-downloads.md).
 
-## Preparation priority: a buffer, then existing notes
+## Preparation priority: buffers, existing notes, remaining sources
 
 The owner typically adds roughly 20–50 words in a week, sometimes less often.
 Processing 200 words within a few days is unusual. The priority is therefore to
@@ -104,14 +106,25 @@ Intended order:
 1. Prepare the first **100 nonempty pending entries of each vocabulary file**,
    including all discovered book sources, selecting before deduplication.
 2. Give those HTML/audio goals priority over existing-note HTML-only work.
-3. Use remaining eligible work for missing HTML in the saved inventory.
+3. Give missing HTML in the saved existing-note inventory second priority.
+4. Prepare every remaining source word at the lowest priority, including HTML,
+   main pronunciation, advertised verb-form recordings, and direct Diki pictures.
+   The same resources are prepared for the first-100 buffers.
 
 The owner fixed the window at 100 per file on 2026-11-23, refining the earlier
 illustrative target. Duplicates share resources but occupy source positions;
 failures do not cause downloading beyond the window. Main/source order is retained
 within submissions. Already-running remote requests finish normally; eligibility
 still respects retries and global cooldowns. The window is not a daily limit or
-throughput promise.
+throughput promise. Since 2026-12-01 it is a priority boundary, not a cap on
+automatic source preparation. Discovery reads each file once and splits before
+deduplication; shared goals reuse resources and newly urgent work is promoted.
+
+Form audio and pictures are planned from retained HTML at reconciliation, including
+after startup imports. They can require a later launch to arrive because startup
+still drains only its finite snapshot. Images use the existing offline picker and
+image cache; automatic preparation does not select an image for a note. See
+[full-source preparation](remote-downloads.md#full-source-preparation--2026-12-01).
 
 ## Source policy: keep the accumulated snapshot
 
@@ -158,7 +171,8 @@ See [ADR 0003: Retain a rolling Diki snapshot](../decisions/0003-rolling-diki-sn
 normal English vocabulary types, excluding Diki-missing/image-only types. Since
 2026-11-24, startup first reports saved coverage, then reads Anki once in background
 and refreshes this inventory. Invalid English values are reported, not silently
-rewritten. The remote scheduler's two priorities implement the buffer/backlog split.
+rewritten. The remote scheduler prioritizes buffers, this HTML inventory, and then
+the remaining source vocabulary.
 
 Implementation is not evidence that the owner's entire collection is covered:
 the updated worker must be deployed, the inventory created by startup reconciliation

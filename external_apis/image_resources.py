@@ -72,7 +72,9 @@ def normalize_image(content: bytes) -> tuple[bytes, str, int, int]:
 
 
 class ImageResources:
-    def __init__(self, *, root: Path | None = None, sources=None, diki_get=None, llama=None):
+    def __init__(
+        self, *, root: Path | None = None, sources=None, diki_get=None, llama=None, track_usage=True
+    ):
         self.root = image_cache_directory() if root is None else root
         for folder in (self.root, self.root / "assets", self.root / "locks"):
             folder.mkdir(parents=True, exist_ok=True)
@@ -102,15 +104,24 @@ class ImageResources:
                     id TEXT PRIMARY KEY, candidate TEXT NOT NULL, state TEXT NOT NULL,
                     retry_at REAL NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS diki_missing (
+                    goal TEXT PRIMARY KEY
+                );
             """)
-        self._tracker = threading.Thread(target=self._track_loop, daemon=True, name="image-usage")
-        self._tracker.start()
+        self._tracker = None
+        if track_usage:
+            self._tracker = threading.Thread(
+                target=self._track_loop, daemon=True, name="image-usage"
+            )
+            self._tracker.start()
 
     @contextmanager
     def db(self):
         db = sqlite3.connect(self.root / "index.sqlite3", timeout=30)
         db.row_factory = sqlite3.Row
         try:
+            db.execute("PRAGMA synchronous=EXTRA")
+            db.execute("PRAGMA fullfsync=ON")
             with db:
                 yield db
         finally:
@@ -119,7 +130,8 @@ class ImageResources:
     def close(self):
         self._closed.set()
         self._wake.set()
-        self._tracker.join(timeout=35)
+        if self._tracker is not None:
+            self._tracker.join(timeout=35)
         self._pool.shutdown(wait=True, cancel_futures=True)
         self.sources.close()
 
@@ -210,20 +222,7 @@ class ImageResources:
         for url in urls:
             if vocabulary_image_url(url) != url:
                 continue
-            identifier = self.register(
-                word,
-                "diki",
-                {
-                    "provider": "diki",
-                    "providerId": url,
-                    "title": "Diki vocabulary picture",
-                    "downloadUrl": url,
-                    "sourceUrl": "https://www.diki.pl/slownik-angielskiego?"
-                    + urlencode({"q": word}),
-                    "creator": "Diki",
-                    "creatorUrl": "https://www.diki.pl/",
-                },
-            )
+            identifier = self.register_diki(word, url)
             identifiers.append(identifier)
             row = self.candidate(identifier)
             if row["state"] in (
@@ -234,6 +233,85 @@ class ImageResources:
                         self._jobs.add(identifier)
                         self._pool.submit(self._prepare_background, identifier, word)
         return [self.public(identifier) for identifier in identifiers]
+
+    def register_diki(self, word: str, url: str) -> str:
+        if vocabulary_image_url(url) != url:
+            raise ImageError("Invalid Diki vocabulary-image URL")
+        return self.register(
+            word,
+            "diki",
+            {
+                "provider": "diki",
+                "providerId": url,
+                "title": "Diki vocabulary picture",
+                "downloadUrl": url,
+                "sourceUrl": "https://www.diki.pl/slownik-angielskiego?" + urlencode({"q": word}),
+                "creator": "Diki",
+                "creatorUrl": "https://www.diki.pl/",
+            },
+        )
+
+    @staticmethod
+    def _diki_goal(plan: dict) -> str:
+        return hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
+
+    def diki_prepared(self, plan: dict, *, require_asset=False) -> bool:
+        identifier = self.register_diki(plan["query"], plan["url"])
+        row = self.candidate(identifier)
+        if row["asset"]:
+            try:
+                self.asset_bytes(row["asset"])
+                return True
+            except (ImageError, OSError):
+                pass
+        if require_asset:
+            return False
+        with self.db() as db:
+            return (
+                db.execute(
+                    "SELECT 1 FROM diki_missing WHERE goal=?", (self._diki_goal(plan),)
+                ).fetchone()
+                is not None
+            )
+
+    def import_diki(self, plan: dict, content: bytes | None):
+        """Commit remote bytes (or an HTML-bound missing receipt) before its ACK."""
+        identifier = self.register_diki(plan["query"], plan["url"])
+        with file_lock(self.root / "locks" / f"{identifier}.lock"):
+            row = self.candidate(identifier)
+            if row["asset"]:
+                try:
+                    self.asset_bytes(row["asset"])
+                    return
+                except (ImageError, OSError):
+                    pass
+            if content is None:
+                with self.db() as db:
+                    db.execute(
+                        "INSERT OR IGNORE INTO diki_missing VALUES (?)", (self._diki_goal(plan),)
+                    )
+                    db.execute(
+                        "UPDATE candidates SET asset=NULL,state='error',error=? WHERE id=?",
+                        ("The advertised Diki image is unavailable", identifier),
+                    )
+            else:
+                self._store_asset(identifier, content)
+
+    def _store_asset(self, identifier: str, content: bytes):
+        from external_apis.diki_remote import atomic_file
+
+        content, extension, width, height = normalize_image(content)
+        digest = hashlib.sha256(content).hexdigest()
+        atomic_file(self.root / "assets" / f"{digest}.{extension}", content)
+        with self.db() as db:
+            db.execute(
+                "INSERT OR IGNORE INTO assets VALUES (?,?,?,?,?)",
+                (digest, extension, width, height, len(content)),
+            )
+            db.execute(
+                "UPDATE candidates SET asset=?,state='ready',error=NULL WHERE id=?",
+                (digest, identifier),
+            )
 
     def _prepare_background(self, identifier: str, word: str):
         try:
@@ -316,21 +394,7 @@ class ImageResources:
                     content = self.diki_get(metadata["downloadUrl"])
                 else:
                     content = self.sources.download(metadata["provider"], metadata["downloadUrl"])
-                content, extension, width, height = normalize_image(content)
-                digest = hashlib.sha256(content).hexdigest()
-                path = self.root / "assets" / f"{digest}.{extension}"
-                temporary = path.with_name(f".{identifier}.tmp")
-                temporary.write_bytes(content)
-                temporary.replace(path)
-                with self.db() as db:
-                    db.execute(
-                        "INSERT OR IGNORE INTO assets VALUES (?,?,?,?,?)",
-                        (digest, extension, width, height, len(content)),
-                    )
-                    db.execute(
-                        "UPDATE candidates SET asset=?,state='ready',error=NULL WHERE id=?",
-                        (digest, identifier),
-                    )
+                self._store_asset(identifier, content)
             except (ImageError, ResourceError, OSError, ValueError) as error:
                 with self.db() as db:
                     db.execute(

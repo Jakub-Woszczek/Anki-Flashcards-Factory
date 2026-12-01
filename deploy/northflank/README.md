@@ -1,7 +1,7 @@
 # Remote Diki downloader on Northflank
 
 One always-on service owns durable priority queues and a transfer outbox. The
-Mac submits missing work, then downloads completed HTML/MP3 through one automatic
+Mac submits missing work, then downloads completed HTML/MP3/pictures through one automatic
 startup drain or manual `pull`. Each batch is immediately imported and ACKed in
 background. Anki and the application's database stay on the Mac.
 
@@ -183,16 +183,25 @@ classification metadata, not HTML files. See [the feature record](../../docs/fea
 
 ### Automatic application scheduling
 
-With both remote settings configured, a normal app launch prepares the first
-**100 nonempty entries per vocabulary file**, counting duplicates before
-deduplication. Missing buffer HTML/audio has priority over the saved existing-note
-HTML inventory. Replenishment runs off-thread after successful save/discard/source
-removal and reconciles at startup for file edits or interrupted submissions.
+With both remote settings configured, a normal app launch prepares complete source
+files in this order:
+
+1. First **100 nonempty occurrences per file**, before deduplication (`buffer`).
+2. Missing HTML for the saved existing-note inventory (`coverage`).
+3. All remaining source vocabulary (`source_backlog`).
+
+Both source tiers prepare HTML, main pronunciation, available form recordings, and
+direct Diki pictures. Source discovery splits one read before deduplication;
+duplicates/invalid occurrences count toward the first-100 window. Replenishment
+runs off-thread after successful save/discard/source removal and reconciles at
+startup for file edits or interrupted submissions. Newly urgent work is promoted;
+FIFO within each eligible priority and existing retry/cooldown rules still apply.
 
 The existing-note inventory is `ANKI_FACTORY_DATA_DIR/diki_cache/coverage/inventory.json`.
-`export-coverage` explicitly reads the two normal note types, excluding the missing-
-Diki and image-only types, preserving casing and reporting invalid English fields.
-Ordinary app startup reads that file, not Anki. Existing partial HTML coverage is
+`export-coverage` explicitly reads the normal vocabulary note types, including the
+verb-form type and excluding missing-Diki/image-only types, preserving casing and
+reporting invalid English fields. Startup publishes saved coverage first, then a
+separate background worker reads Anki once and reconciles the saved file. Existing partial HTML coverage is
 reused. `coverage --file` loads an owner's UTF-8 word-per-line file outside consuming
 queues. Failed coverage work can be explicitly retried with `coverage --retry-failed`;
 `coverage --redownload-delivered` restores delivered HTML missing locally.
@@ -203,11 +212,24 @@ It does not wait or poll for work finishing after the snapshot. Newly imported
 vocabulary is available during the session. Exit signals cancellation without
 joining network waits; recovery handles interruption between any of those steps.
 
-Worker status must advertise `schedulingVersion: 1`; update/redeploy the worker
+Worker status must advertise `schedulingVersion: 1`, `sourceBacklogVersion: 1`, and
+`imagePlansVersion: 1` for the complete feature; update/redeploy the worker
 while preserving `/data` before enabling the new Mac scheduler. An old worker
 remains usable manually and causes a clear automatic-preparation error, not
 fallback to unbounded submission or another import policy. Manual `submit` still
-scans complete source files; the 100-entry limit applies to automatic scheduling.
+scans complete source files at buffer priority; the automatic 100-entry window is
+now a priority boundary, not a submission limit.
+
+Form recordings and pictures are planned from already retained HTML, including
+after startup imports. Media finishing after the finite snapshot arrives on a
+later launch. Picture plans bind query, HTML digest, direct JPEG URL, and discovery
+version; cached HTML is never uploaded. Missing pictures produce durable negative
+receipts; ordinary failures retain explicit retry rules. Mac imports normalize
+pictures into the existing `image_cache`, verify committed assets before ACK,
+and make them available through the normal offline picker. External-provider
+search and image selection remain explicit. New status field `readyImageOnly`
+includes ready pictures and missing-picture receipts; it is separate from
+`readyHtml` and `readyAudioOnly`.
 
 The default local cache is `ANKI_FACTORY_DATA_DIR/diki_cache/`. Explicit relative
 `--words-dir` and `--cache-dir` paths resolve against that data root, like the local
@@ -265,25 +287,29 @@ is application-scoped; no additional launchd job or periodic remote pull is inst
 
 Only complete requested work is exported: HTML+MP3, HTML+confirmed no-audio,
 suggestion/no-results HTML, explicitly requested HTML-only, or **MP3-only / an
-audio-only no-audio receipt** referring to the original local HTML. Pending
-partial words remain server-side; audio-only work never falls back to HTML.
+audio-only no-audio receipt** referring to the original local HTML. Independent
+JPEG-only / missing-picture receipts likewise refer to retained selected-entry
+HTML. Pending partial words remain server-side; media-only work never falls back to HTML.
 
-New batches use transfer protocol **2**. This client/server can still recover
-existing protocol-1 HTML-containing batches unchanged; existing SQLite queues
-gain the audio-plan column without losing jobs, manifests, budgets, or receipts.
-Update both client and server for audio-only work; an older client rejects new
-protocol-2 transfers rather than importing them incorrectly.
+Ordinary batches use transfer protocol **2**; image-containing batches use **3**.
+This client/server can still recover existing protocol-1/2 batches unchanged;
+existing SQLite queues gain the image-plan column without losing jobs, manifests,
+budgets, or receipts. Update both client and server before submitting pictures;
+an older client rejects image-containing transfers. Base status/health retain
+`protocol: 2`, with `imagePlansVersion: 1` explicitly advertising image support.
 
 1. The server creates a stable manifest (up to 10 words / 32 MiB of payloads /
    512 KiB of manifest JSON). Long URL lists are split into smaller batches. The oldest
    unacknowledged manifest is returned unchanged across requests/restarts.
 2. `pull` journals the manifest and each completely received, validated artifact
    under `CACHE/remote-imports/<server-origin-hash>/<batch-id>/`. Files have
-   bounded sizes, SHA-256 checksums, allowed source URLs, and HTML/MP3 checks.
+    bounded sizes, SHA-256 checksums, allowed source URLs, and HTML/MP3/JPEG checks.
    For audio-only work, it checks that the original local HTML still exists,
    matches the submitted checksum, and yields the same recording URLs **before
    transferring MP3 bytes**, then validates that context again before ACK.
-   The complete batch is validated before any cache import.
+    The complete batch is validated before any cache import.
+    Pictures are likewise checked against the retained selected-entry advertisement
+    before transferring JPEG bytes, and decoded with bounded dimensions.
 3. Import uses atomic replacement, file and directory fsync, then SQLite
    transactions (`synchronous=EXTRA`, and `fullfsync=ON` on supported systems).
    Every imported artifact is re-read and validated before ACK. Automatic imports
@@ -310,21 +336,21 @@ repeat attempt. Persisted reservations and attempt limits bound that case.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `REMOTE_REQUESTS_PER_DAY` | 400 | All reserved upstream HTTP attempts, including failures/404s |
+| `REMOTE_REQUESTS_PER_DAY` | 800 | All reserved upstream HTTP attempts, including failures/404s and images |
 | `REMOTE_WORK_SECONDS_PER_DAY` | 3600 | Elapsed active work-slice time, including pacing waits |
 | `REMOTE_BATCH_SECONDS` | 180 | Maximum reserved work slice; must exceed 15 seconds |
 | `REMOTE_BATCH_WORDS` | 10 | Words attempted per cycle |
-| `REMOTE_MAX_PENDING_MB` | 128 | MiB of indexed HTML/MP3 payloads (not total volume size) |
+| `REMOTE_MAX_PENDING_MB` | 128 | MiB of indexed HTML/MP3/JPEG payloads (not total volume size) |
 | `REMOTE_POLL_SECONDS` | 60 | Idle interval between cycles |
 
-The daily request default was raised from 100 to 400 on 2026-11-24. For an existing
-deployment with `REMOTE_REQUESTS_PER_DAY=100` set explicitly, change that runtime
-variable to `400`; it overrides the code default even after redeployment. Redeploy
-the worker to apply the configuration and confirm `requestLimit: 400` with
+The daily request default was raised from 400 to 800 on 2026-12-01. For an existing
+deployment with an older `REMOTE_REQUESTS_PER_DAY` set explicitly, change that runtime
+variable to `800`; it overrides the code default even after redeployment. Redeploy
+the worker to apply the configuration and confirm `requestLimit: 800` with
 `python -m tools.diki_remote status`.
 
 The separate 3,600-second active-work budget still applies and includes pacing
-waits, so 400 is an attempt ceiling, not a daily throughput guarantee.
+waits, so 800 is an attempt ceiling, not a daily throughput guarantee.
 
 Both daily budgets reset at midnight **UTC** and survive restarts. HTTP attempts
 are reserved before network I/O; a crash cannot refund them. A full runtime

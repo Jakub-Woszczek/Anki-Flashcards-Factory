@@ -13,15 +13,23 @@ from external_apis.diki_audio import (
     _recording_url,
     validate_audio_plan,
 )
+from external_apis.diki_images import (
+    IMAGE_PREFIX,
+    image_key,
+    validate_image_plan,
+    validate_image_source,
+    validate_jpeg,
+)
 from external_apis.diki_page import inspect_page
 from external_apis.diki_resources import normalize_word
 from external_apis.diki_verb_forms import AUDIO_PREFIX, audio_key, validate_plan_source
 
 PROTOCOL = 2
+IMAGE_PROTOCOL = 3
 MAX_ITEMS = 10
 MAX_TRANSFER_BYTES = 32 * 1024 * 1024
 MAX_MANIFEST_BYTES = 512 * 1024
-LIMITS = {"html": 10 * 1024 * 1024, "audio": 5 * 1024 * 1024}
+LIMITS = {"html": 10 * 1024 * 1024, "audio": 5 * 1024 * 1024, "image": 5 * 1024 * 1024}
 ID = re.compile(r"[a-f0-9]{32}\Z")
 DIGEST = re.compile(r"[a-f0-9]{64}\Z")
 
@@ -56,6 +64,8 @@ def validate_artifact(artifact, content, word):
         raise ValueError("Downloaded resource size/checksum does not match the manifest")
     if artifact["kind"] == "html":
         validate_html(content)
+    elif artifact["kind"] == "image":
+        validate_jpeg(content)
     elif not (
         content.startswith(b"ID3")
         or (len(content) >= 2 and content[0] == 0xFF and content[1] & 0xE0 == 0xE0)
@@ -72,7 +82,7 @@ def validate_manifest(envelope):
             raise ValueError("Invalid manifest checksum")
         if (
             type(manifest["protocol"]) is not int
-            or manifest["protocol"] not in {1, PROTOCOL}
+            or manifest["protocol"] not in {1, PROTOCOL, IMAGE_PROTOCOL}
             or not ID.fullmatch(manifest["id"])
         ):
             raise ValueError("Unsupported transfer protocol or ID")
@@ -87,6 +97,33 @@ def validate_manifest(envelope):
                 raise ValueError("Invalid/duplicate word")
             identifiers.add(item["id"])
             words.add(item["word"])
+            if "imagePlan" in item:
+                if manifest["protocol"] != IMAGE_PROTOCOL or "audioPlan" in item:
+                    raise ValueError("Image transfers require protocol 3")
+                plan = validate_image_plan(item["imagePlan"])
+                if item["word"] != image_key(plan["url"]):
+                    raise ValueError("Invalid image resource identity")
+                resources = item["resources"]
+                if (
+                    not isinstance(resources, list)
+                    or item["imageState"] not in {"ready", "no_image"}
+                    or len(resources) != int(item["imageState"] == "ready")
+                ):
+                    raise ValueError("Invalid image resource state")
+                for resource in resources:
+                    if (
+                        resource["kind"] != "image"
+                        or resource["source"] != plan["url"]
+                        or resource["status"] != 200
+                        or not DIGEST.fullmatch(resource["digest"])
+                        or type(resource["size"]) is not int
+                        or not 0 < resource["size"] <= LIMITS["image"]
+                    ):
+                        raise ValueError("Invalid image artifact")
+                    total += resource["size"]
+                continue
+            if item["word"].startswith(IMAGE_PREFIX):
+                raise ValueError("Image resources require an explicit image plan")
             audio_only = "audioPlan" in item
             if audio_only:
                 if manifest["protocol"] < 2:
@@ -108,7 +145,11 @@ def validate_manifest(envelope):
             kinds = set()
             for resource in resources:
                 kind = resource["kind"]
-                if kind not in LIMITS or kind in kinds or not DIGEST.fullmatch(resource["digest"]):
+                if (
+                    kind not in {"html", "audio"}
+                    or kind in kinds
+                    or not DIGEST.fullmatch(resource["digest"])
+                ):
                     raise ValueError("Invalid resource kind/checksum")
                 if type(resource["size"]) is not int or not 0 < resource["size"] <= LIMITS[kind]:
                     raise ValueError("Invalid resource size")
@@ -154,6 +195,12 @@ def validate_manifest(envelope):
 def validate_item_content(item, contents):
     for artifact in item["resources"]:
         validate_artifact(artifact, contents[artifact["kind"]], item["word"])
+    if "imagePlan" in item:
+        html = contents.get("html")
+        if html is None:
+            raise ValueError("Image-only transfer requires the original local HTML")
+        validate_image_source(html, item["imagePlan"])
+        return
     if "audioPlan" in item:
         plan = item["audioPlan"]
         html = contents.get("html")

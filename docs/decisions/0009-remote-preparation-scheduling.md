@@ -7,13 +7,23 @@ explicit-export-only/no-startup-Anki-scan part of decision 3. Startup now displa
 saved coverage first, then reconciles the inventory with Anki in the background.
 The scheduling, priorities, and transfer rules below remain in force.
 
+Updated 2026-12-01: automatic preparation now includes complete source files.
+The first 100 occurrences remain the highest-priority buffer, existing-note HTML
+coverage is second, and the remaining source words are third. Both source tiers
+include direct Diki pictures and advertised verb-form recordings as well as HTML
+and main pronunciation. This supersedes the former automatic-submission cap.
+
 ## Decision
 
-1. Prepare the first **100 pending nonempty occurrences in every vocabulary file**,
+1. Prepare all pending vocabulary, prioritizing the first **100 pending nonempty
+   occurrences in every vocabulary file**,
    in source order, selecting before deduplication. Invalid/duplicate occurrences
    consume positions; failures do not extend the window. The downloader never
    consumes source queues.
-2. Buffer preparation includes HTML and advertised pronunciation audio. Reconcile
+2. Both source tiers include HTML, advertised main pronunciation, available
+   past-tense/participle recordings, and directly advertised vocabulary pictures
+   from the selected English entry. Existing parsers, casing, and recording
+   selection apply. External image searches remain interactive. Reconcile
    asynchronously at startup and after successful source advancement: save,
    discard, custom-card completion, and successful removal retry. Unresolved/failed
    operations and review-only saves do not advance the window. Notifications may
@@ -23,8 +33,13 @@ The scheduling, priorities, and transfer rules below remain in force.
    types. Export is explicit/read-only, reports unprocessable values, and never
    modifies notes. Ordinary startup does not scan Anki.
 4. Request **only missing HTML** for that inventory, reusing partial local coverage.
-   Eligible buffer jobs precede eligible coverage jobs. Running HTTP requests are
-   not preempted; retries, cooldowns, and all existing budgets/limits remain.
+   Eligible buffer jobs precede eligible coverage jobs, which precede eligible
+   remaining-source jobs. FIFO applies within each priority. Resource goals retain
+   their own priority: adding source audio does not promote it to HTML coverage
+   priority. Follow-up generations can reuse the retained HTML after ACK. Running
+   HTTP requests are not preempted; retries, cooldowns, and storage/failure limits
+   remain. The daily HTTP-attempt default is 800; the independent active-runtime
+   budget remains 3,600 seconds/day, including pacing waits.
 5. At application startup, perform one finite drain of ready job generations
    captured by the server. Do not wait/poll for jobs that finish later. Source
    workspace changes do not start another drain.
@@ -43,13 +58,27 @@ The scheduling, priorities, and transfer rules below remain in force.
 
 ## Resource goals and compatibility
 
-A word can belong to both priorities. Promote queued/running coverage goals when
-audio becomes required. Never mutate an issued manifest: ready/batched/delivered
+A word's missing resources can be shared by multiple goals. Promote source-backlog
+work as it enters a buffer. Promote queued/running coverage goals when higher-priority
+buffer audio becomes required. Never mutate an issued manifest: ready/batched/delivered
 HTML-only work can gain audio through a new generation, reusing retained HTML or
 Mac-supplied recording URLs. Duplicate old ACKs cannot delete newer work.
 
-Authenticated status advertises `schedulingVersion: 1`; payloads remain protocol 2
-with existing protocol-1 recovery. Preserve manual submit/status/pull behavior.
+Form recordings and pictures are independent URL-addressed jobs derived from
+already retained Mac HTML. Newly imported HTML triggers reconciliation; media
+finishing after the finite startup snapshot is imported on a later launch. Image
+plans bind the original query, HTML digest, direct JPEG URL, and discovery version;
+Mac import revalidates the selected-entry advertisement before transferring bytes.
+JPEGs use the existing 800-pixel image normalization/candidate cache, not a separate
+picker. Commit assets/metadata durably and read them back before ACK. Confirmed
+404s have durable HTML/version-bound missing-picture receipts. Failures do not
+block a word's HTML/audio job; image attempts share the worker's global limits.
+
+Authenticated status retains `schedulingVersion: 1` and adds
+`sourceBacklogVersion: 1` and `imagePlansVersion: 1`. Ordinary payloads remain
+protocol 2; batches containing pictures use protocol 3, with protocol-1/2 recovery
+preserved. The base status/health protocol remains 2. Preserve manual
+submit/status/pull behavior.
 An old worker produces a clear scheduling error instead of semantic fallback.
 Accepted-goal receipts avoid repeated submissions but do not count as local cache
 coverage or authorize automatic replay after volume loss/cache deletion. Terminal

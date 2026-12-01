@@ -1,6 +1,6 @@
 # Remote Diki downloader
 
-Last updated: 2026-11-30. Manual downloads verified live; automatic scheduling
+Last updated: 2026-12-01. Manual downloads verified live; automatic scheduling
 implemented locally and requires an updated worker deployment.
 
 The owner requested restoring the Northflank downloader from stash
@@ -32,7 +32,7 @@ advertised recording URLs, the local HTML digest, and selector version. Missing
 recording links are recorded locally; exhausted remote URLs produce a small
 no-audio receipt. Audio-only transfers require the original local HTML.
 
-Default budgets are 400 upstream attempts and 3,600 active work seconds per
+Default budgets are 800 upstream attempts and 3,600 active work seconds per
 UTC day, 180-second slices, 10 words/cycle, 128 MiB pending payloads, 60-second idle
 polling, and five failed attempts before explicit retry. Requests use the existing
 20±5-second pacing and adaptive cooldowns. Manual retry/redownload flags preserve
@@ -49,7 +49,8 @@ global budgets/cooldowns and guard old ACKs against new job generations.
 - Imports seed missing local canonical-headword resources. Server-side alias
   seeding is disabled because remote payloads are temporary, job-owned outbox data;
   ACK cleanup must not leave unrequested canonical copies behind.
-- Protocol remains version 2; legacy protocol-1 manifests remain readable. The
+- Ordinary transfers remain version 2; image-containing batches use version 3;
+  legacy protocol-1/2 manifests remain readable. The
   current audio discovery version is 2; client/server selector versions must match
   for audio plans and negative results, as required by the original protocol.
 - Shared cache writes fsync files and directories and commit SQLite with
@@ -93,9 +94,10 @@ counted as an entry. Unprocessable Anki fields do not reach the node's word queu
 
 These are ready-job counts, not Anki-note counts or a cumulative download history.
 `readyHtml.total` includes every ready HTML job, including missing/unusable ones;
-its categories sum to that total. `readyHtml.total + readyAudioOnly` equals the
-number of ready jobs. Audio-only jobs, including no-audio receipts without a
-payload, do not contribute to HTML counts even if reusable HTML remains on disk.
+its categories sum to that total. Since picture preparation was added on 2026-12-01,
+`readyHtml.total + readyAudioOnly + readyImageOnly` equals the number of ready jobs.
+Audio/image-only jobs, including negative receipts without a payload, do not
+contribute to HTML counts even if reusable HTML remains on disk.
 Jobs stay ready while their manifest is in flight and leave these counts on ACK,
 or when an unbatched job is promoted into a queued generation.
 
@@ -121,6 +123,9 @@ The full project check passed Ruff lint/format (68 Python files), Pyright with z
 errors/warnings, 310 tests (304 passed, 6 skipped), and the frontend TypeScript/build.
 
 ## Daily request limit — 2026-11-24
+
+Historical change; the current default is **800**, increased on 2026-12-01 as
+documented below. Existing explicit runtime configuration must be updated too.
 
 At the owner's request, the worker's daily Diki HTTP-attempt default increased
 from 100 to **400** in both configuration paths and the deployment environment
@@ -148,6 +153,9 @@ panel without blocking vocabulary processing.
 - Select the first **100 nonempty occurrences per source file before deduplication**.
   Shared words download once and meaningful case remains separate. Invalid or
   duplicate occurrences count toward the window; failures do not expand it.
+- Since 2026-12-01, submit the remaining source vocabulary too, below existing-note
+  HTML coverage. Both source tiers also prepare direct pictures and form audio;
+  the 100-entry window is only a priority boundary. See the current behavior below.
 - Submit missing HTML/audio goals in background at startup and after successful
   source removal. Save/update, discard, custom-card completion, and removal retry
   are covered. Failed removal and review-only saves do not advance source windows.
@@ -163,7 +171,8 @@ panel without blocking vocabulary processing.
   reusing partial cache coverage and safe capitalization aliases. Successful
   inventory reconciliation notifies it to reconsider the refreshed word list. The
   inventory is outside `words_to_add/` and cannot become a consuming source queue.
-- Eligible buffer jobs precede eligible coverage jobs, FIFO within each class.
+- Eligible buffer jobs precede eligible coverage jobs, which precede remaining-source
+  jobs, FIFO within each class.
   Existing manual jobs default to buffer priority. Running requests, retry delays,
   global cooldowns, daily budgets, storage limits, and failure ceilings remain.
 - HTML-only goals can gain audio without another HTML fetch. Frozen manifests
@@ -209,9 +218,79 @@ After updating the worker:
 .ankiFac/bin/python main.py --app
 ```
 
-Bare manual `submit` retains full-list behavior, rather than the automatic 100-entry
-windows. Manual `coverage` submits inventory HTML only; manual `pull` retains its
+Bare manual `submit` retains full-list behavior at buffer priority. Automatic
+preparation applies the three tiers. Manual `coverage` submits inventory HTML only; manual `pull` retains its
 immediate import/ACK behavior.
+
+## Full-source preparation — 2026-12-01
+
+Implemented following the owner's request to continue downloading complete source
+files after the useful buffer and existing-note coverage goals. [ADR 0009](../decisions/0009-remote-preparation-scheduling.md)
+owns the detailed scheduling and transfer rules.
+
+| Priority | Input | Resources |
+| --- | --- | --- |
+| `buffer` (0) | First 100 nonempty occurrences of each file, before deduplication | HTML, main pronunciation, available form recordings, direct Diki pictures |
+| `coverage` (1) | Saved existing-Anki vocabulary inventory | Missing HTML only |
+| `source_backlog` (2) | All remaining source vocabulary | Same resources as buffers |
+
+Discovery reads each file once; shared words/resources download once, meaningful
+case remains separate, and source advancement promotes already queued work.
+HTML-only coverage retains its own priority when source audio is added: the lower
+priority enrichment can follow its frozen HTML generation after ACK. Invalid
+source entries and unreadable files remain visible without excluding readable
+sources. Submissions use the existing bounded batches and origin-scoped durable
+accepted-goal receipts. Files and Anki notes are not changed by preparation.
+
+Form jobs now inherit their source tier instead of always using buffer priority.
+Pictures use independent `@diki-image:<sha256>` URL-addressed jobs, with a plan
+binding query, HTML digest, selected-entry direct JPEG URL, and discovery version.
+No cached HTML is uploaded, no URLs are guessed, and external-provider searches
+are still explicit. Image requests use the shared daily/runtime/storage budgets,
+pacing, cooldowns, and failure ceiling. A 404 produces a small missing-picture
+receipt, not a retry loop; changed HTML/version can reconsider the negative result.
+
+Mac import checks the original retained HTML before picture download, validates
+checksums/JPEG bodies, normalizes into the existing `image_cache` (800-pixel bound),
+commits files/index durably, and reads back the asset/receipt before ACK. Pictures
+then appear in the ordinary offline picker without a Diki request or automatic
+selection. Failed image jobs are independent of HTML/main audio. Journals retain
+original bytes through interrupted imports and lost ACKs; issued manifests stay
+immutable, and repeated old ACKs cannot delete newer image generations.
+Bearer credentials remain runtime-only, HTTPS certificates are verified, redirects
+are refused, and plans/artifacts use SHA-256 and the existing Diki URL allowlist.
+
+The coordinator discovers form/picture plans from already cached HTML, including
+after the one startup drain. Results completed after that snapshot arrive on a
+later launch; there is still no periodic pull or exit-time import.
+
+Update both Mac and worker. Status adds `sourceBacklogVersion: 1`,
+`imagePlansVersion: 1`, and `readyImageOnly` (including missing-picture receipts).
+`readyHtml.total + readyAudioOnly + readyImageOnly` equals `jobs.ready`.
+Image-containing manifests use protocol 3; ordinary batches and the base status
+protocol remain 2. Old protocol-1/2 manifests remain recoverable. An older worker
+reports unsupported preparation clearly while ordinary buffers/coverage continue.
+
+The daily HTTP-attempt default is now **800** in both configuration paths and the
+deployment example. The separate active-runtime default remains **3,600 seconds**;
+it includes pacing and can stop work before 800 attempts. Existing Northflank
+deployments must change an explicit `REMOTE_REQUESTS_PER_DAY=400` to `800`, redeploy,
+and verify `requestLimit: 800` through status.
+
+Verification: `python -m tools.check` passed Ruff lint/format (91 Python files),
+Pyright with zero errors/warnings, **421 tests (415 passed, 6 skipped)**, and the
+frontend TypeScript/production build. Twenty added offline regressions plus updated
+window assertions cover tier ordering/promotion, shared HTML/enrichment priorities,
+form priorities, image provenance/URL validation, cache reuse, normalized offline
+picker assets, budget/rate-limit behavior, missing receipts, corruption, failed
+commits, interrupted transfers/lost ACKs, old-ACK isolation, and older workers.
+
+The Linux/amd64 `diki-remote:full-source-preparation` image built successfully with
+its packaged import check and Pillow. Its default entrypoint passed a smoke test
+under 256 MiB with temporary `/data`, a disposable token, and external networking
+disabled. Health/authentication, new capabilities, 800 requests/3,600 seconds,
+packaged JPEG decoding, zero upstream work, and graceful exit 0 were verified;
+the disposable container was removed. The live worker was not changed.
 
 ### Scheduling verification
 

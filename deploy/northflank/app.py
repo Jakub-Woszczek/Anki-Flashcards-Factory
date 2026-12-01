@@ -30,14 +30,23 @@ class AudioPlan(BaseModel):
     verbForm: VerbFormContext | None = None
 
 
+class ImagePlan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: StrictStr = Field(min_length=1, max_length=500)
+    url: StrictStr = Field(min_length=1, max_length=2048)
+    htmlDigest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    discoveryVersion: StrictInt
+
+
 class Job(BaseModel):
     model_config = ConfigDict(extra="forbid")
     word: StrictStr = Field(min_length=1, max_length=500)
     need_audio: StrictBool = True
     audio_plan: AudioPlan | None = None
+    image_plan: ImagePlan | None = None
     html: StrictStr | None = Field(default=None, max_length=700000)
     html_status: Literal[200, 404] = 200
-    priority: Literal["buffer", "coverage"] = "buffer"
+    priority: Literal["buffer", "coverage", "source_backlog"] = "buffer"
 
 
 class Submit(BaseModel):
@@ -160,7 +169,7 @@ def create_app(service, *, run_worker=True):
         return service.begin_drain()
 
     @app.get("/v1/transfers/{batch_id}/files/{job_id}/{kind}")
-    def blob(batch_id: str, job_id: str, kind: Literal["html", "audio"]):
+    def blob(batch_id: str, job_id: str, kind: Literal["html", "audio", "image"]):
         data = service.blob(batch_id, job_id, kind)
         return Response(
             data, media_type="application/octet-stream", headers={"Cache-Control": "no-store"}

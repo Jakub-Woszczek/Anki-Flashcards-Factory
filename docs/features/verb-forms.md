@@ -123,8 +123,9 @@ negative discovery results, retry state, and accepted-goal receipts remain in th
 existing cache index. Available cached recordings with the same source URL can be
 reused, including headword recordings. Equal tense-row recording plans share media.
 
-For the normal first-100-per-source buffers, the remote coordinator also submits
-missing form-recording plans derived from already cached HTML. It sends bounded
+For both source tiers (since 2026-12-01), the remote coordinator also submits
+missing form-recording plans derived from already cached HTML, inheriting buffer
+or lowest source-backlog priority. Existing-note coverage remains HTML-only. It sends bounded
 URLs, query/form identity, HTML digest, and discovery version, never cached HTML.
 The worker tries British before American, under existing budgets/pacing/retries.
 This is a separate audio-only job, not an HTML lookup for an inflected spelling.
@@ -139,6 +140,8 @@ error while ordinary buffers and existing-note HTML coverage can continue.
 The updated worker must be redeployed to prepare new form recordings. No live Diki
 download or remote deployment is part of offline implementation verification.
 Anki saving uses available local form audio; it does not wait for remote downloads.
+Newly imported HTML triggers reconciliation; media finishing after the finite
+startup snapshot arrives on a later launch. See [full-source preparation](remote-downloads.md#full-source-preparation--2026-12-01).
 Saved form media is hash-verified through AnkiConnect. Save intent retains the
 text/forms independently of changing local audio availability, so retries verify
 the original submitted payload instead of creating another note.

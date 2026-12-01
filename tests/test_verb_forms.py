@@ -372,6 +372,16 @@ class VerbRemoteTests(TestCase):
             )
         )
 
+    def test_form_backlog_promotes_to_buffer_without_duplicate_downloads(self):
+        self.client.submit_verb_audio(["weave"], self.local, priority="source_backlog")
+        self.client.submit_verb_audio(["weave"], self.local, priority="buffer")
+        with self.server.resources.db() as db:
+            rows = db.execute("SELECT priority FROM remote_jobs").fetchall()
+        self.assertEqual([row[0] for row in rows], [0, 0])
+        self.server.run_cycle()
+        self.client.pull(self.local)
+        self.assertEqual(self.get.call_count, 2)
+
     def test_missing_british_recording_falls_back_to_american(self):
         self.get.side_effect = lambda url, **kw: (
             response(b"missing", status=404) if url.endswith("/en/mp3/wove.mp3") else response(MP3)

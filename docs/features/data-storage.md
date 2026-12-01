@@ -1,6 +1,6 @@
 # Separate code and durable data
 
-Last updated: 2026-11-29. Status: implemented and local migration completed.
+Last updated: 2026-12-01. Status: implemented and local migration completed.
 
 ## Configuration and ownership
 
@@ -50,6 +50,13 @@ All paths below are relative to the configured data root:
 | `image_cache/locks/` | Image preparation/search coordination | Ignore |
 | `experiments/image-search/request-budget.json` | Shared image-provider quota observations/reservations for the app and experiments | Track; lock/temp files remain transient |
 | Locks, SQLite transient journals, temporary writes, macOS metadata | Coordination/disposable files | Ignore |
+
+Remote Diki pictures (2026-12-01) import into the existing `image_cache` asset and
+candidate store, including HTML-bound missing-picture receipts. Original transfer
+bytes remain in `diki_cache/remote-imports/` until ACK; the Mac does not retain a
+second raw-picture dataset. The worker's separate `/data/image/` holds temporary
+job-owned JPEG payloads and is cleaned after ACK. Image assets and SQLite now use
+file/directory fsync and durable SQLite commits before remote acknowledgement.
 
 Stop backend/capture/prefetch writers before taking a Git checkpoint or changing
 the dataset's Git revision. Commit SQLite snapshots together with their related

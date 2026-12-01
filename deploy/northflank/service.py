@@ -17,6 +17,7 @@ from bs4 import BeautifulSoup
 from urllib3.exceptions import HTTPError as UrllibError
 
 from external_apis.diki_audio import DISCOVERY_VERSION, validate_audio_plan
+from external_apis.diki_images import IMAGE_PREFIX, image_key, validate_image_plan, validate_jpeg
 from external_apis.diki_page import PageKind, inspect_page
 from external_apis.diki_resources import (
     TIMEOUT,
@@ -26,11 +27,13 @@ from external_apis.diki_resources import (
     DikiServerError,
     DikiTimeout,
     NoAudio,
+    NoImage,
     ResourceError,
     file_lock,
     normalize_word,
 )
 from external_apis.diki_transfer import (
+    IMAGE_PROTOCOL,
     LIMITS,
     MAX_ITEMS,
     MAX_MANIFEST_BYTES,
@@ -153,6 +156,8 @@ class DownloadService:
                 db.execute("ALTER TABLE remote_jobs ADD COLUMN html_kind TEXT")
             if "html_digest" not in columns:
                 db.execute("ALTER TABLE remote_jobs ADD COLUMN html_digest TEXT")
+            if "image_plan" not in columns:
+                db.execute("ALTER TABLE remote_jobs ADD COLUMN image_plan TEXT")
         self._backfill_ready_html()
 
     def _backfill_ready_html(self):
@@ -160,7 +165,7 @@ class DownloadService:
         with self.resources.db() as db:
             jobs = db.execute(
                 """SELECT id,word,artifacts FROM remote_jobs
-                WHERE state='ready' AND audio_plan IS NULL
+                WHERE state='ready' AND audio_plan IS NULL AND image_plan IS NULL
                 AND (html_kind IS NULL OR html_digest IS NULL OR html_kind IN ('missing','unusable'))"""
             ).fetchall()
         for job in jobs:
@@ -270,11 +275,24 @@ class DownloadService:
             word = normalize_word(record["word"])
             content = None
             audio_plan = record.get("audio_plan")
+            image_plan = record.get("image_plan")
             priority = record.get("priority", "buffer")
-            if priority not in {"buffer", "coverage"}:
+            if priority not in {"buffer", "coverage", "source_backlog"}:
                 raise ValueError("Unknown preparation priority")
             if priority == "coverage" and record.get("need_audio", True):
                 raise ValueError("Existing-note coverage requests HTML only")
+            if image_plan is not None:
+                validate_image_plan(image_plan)
+                if (
+                    word != image_key(image_plan["url"])
+                    or audio_plan is not None
+                    or record.get("html") is not None
+                    or record.get("need_audio", True)
+                    or priority == "coverage"
+                ):
+                    raise ValueError("Invalid image-only preparation goal")
+            if word.startswith(IMAGE_PREFIX) and image_plan is None:
+                raise ValueError("Image resources require an explicit image plan")
             if audio_plan is not None:
                 validate_audio_plan(audio_plan)
                 if "verbForm" in audio_plan and word != audio_key(audio_plan["urls"]):
@@ -295,18 +313,26 @@ class DownloadService:
                 content,
                 record.get("html_status", 200),
                 audio_plan,
-                0 if priority == "buffer" else 1,
+                {"buffer": 0, "coverage": 1, "source_backlog": 2}[priority],
+                image_plan,
             )
             previous = prepared.get(word)
             if previous is None:
                 prepared[word] = goal
             else:
                 strongest = goal if goal[0] and not previous[0] else previous
-                prepared[word] = (*strongest[:4], min(previous[4], goal[4]))
+                prepared[word] = (*strongest[:4], min(previous[4], goal[4]), strongest[5])
         added, skipped = 0, 0
         with self.lock:
             self._cleanup_delivered()
-            for word, (need_audio, seed, status, audio_plan, priority) in prepared.items():
+            for word, (
+                need_audio,
+                seed,
+                status,
+                audio_plan,
+                priority,
+                image_plan,
+            ) in prepared.items():
                 with self.resources.db() as db:
                     old = db.execute("SELECT * FROM remote_jobs WHERE word=?", (word,)).fetchone()
                     count = db.execute("SELECT COUNT(*) FROM remote_jobs").fetchone()[0]
@@ -315,7 +341,7 @@ class DownloadService:
                     or (old["state"] == "failed" and retry_failed)
                 )
                 if old and not reset:
-                    if self._promote(old, need_audio, audio_plan, priority):
+                    if self._promote(old, need_audio, audio_plan, priority, image_plan):
                         added += 1
                         continue
                     skipped += 1
@@ -339,8 +365,8 @@ class DownloadService:
                         db.execute("DELETE FROM remote_jobs WHERE word=?", (word,))
                         db.execute("DELETE FROM resource_failures WHERE word=?", (word,))
                     db.execute(
-                        """INSERT INTO remote_jobs(id,word,state,need_audio,created_at,updated_at,audio_plan,priority)
-                        VALUES (?,?,'queued',?,?,?,?,?)""",
+                        """INSERT INTO remote_jobs(id,word,state,need_audio,created_at,updated_at,audio_plan,priority,image_plan)
+                        VALUES (?,?,'queued',?,?,?,?,?,?)""",
                         (
                             uuid.uuid4().hex,
                             word,
@@ -349,6 +375,7 @@ class DownloadService:
                             self.clock(),
                             canonical(audio_plan).decode() if audio_plan is not None else None,
                             priority,
+                            canonical(image_plan).decode() if image_plan is not None else None,
                         ),
                     )
                 added += 1
@@ -356,15 +383,81 @@ class DownloadService:
             self.wake.set()
         return {"queued": added, "alreadyKnown": skipped}
 
-    def _promote(self, old, need_audio, audio_plan, priority):
+    def _promote(self, old, need_audio, audio_plan, priority, image_plan=None):
         """Upgrade resource goals without rewriting an issued manifest or retrying failures."""
+        requested_priority = priority
         with self.resources.db() as db:
             db.execute(
                 "UPDATE remote_jobs SET priority=MIN(priority,?) WHERE id=?", (priority, old["id"])
             )
+        priority = min(priority, old["priority"])
+        if image_plan is not None:
+            if (
+                old["state"] not in {"ready", "delivered"}
+                or old["audio_state"] != "no_image"
+                or json.loads(old["image_plan"]) == image_plan
+            ):
+                return False
+            with self.resources.db() as db:
+                if (old["state"] == "ready" and old["batch_id"] is not None) or (
+                    old["state"] == "delivered" and not old["cleaned"]
+                ):
+                    db.execute(
+                        "UPDATE remote_jobs SET followup=? WHERE id=?",
+                        (
+                            canonical({"image_plan": image_plan, "priority": priority}).decode(),
+                            old["id"],
+                        ),
+                    )
+                else:
+                    db.execute(
+                        """UPDATE remote_jobs SET id=?,state='queued',created_at=?,updated_at=?,
+                        retry_at=0,attempts=0,error=NULL,audio_state=NULL,artifacts=NULL,
+                        batch_id=NULL,cleaned=0,image_plan=?,followup=NULL WHERE id=?""",
+                        (
+                            uuid.uuid4().hex,
+                            self.clock(),
+                            self.clock(),
+                            canonical(image_plan).decode(),
+                            old["id"],
+                        ),
+                    )
+            return True
+        if old["state"] in {"queued", "running"}:
+            if need_audio and not old["need_audio"] and requested_priority > old["priority"]:
+                # Keep the existing HTML queue's priority; source enrichment is a
+                # separate goal and must not jump ahead of other coverage HTML.
+                with self.resources.db() as db:
+                    db.execute(
+                        "UPDATE remote_jobs SET followup=? WHERE id=?",
+                        (
+                            canonical(
+                                {"audio_plan": audio_plan, "priority": requested_priority}
+                            ).decode(),
+                            old["id"],
+                        ),
+                    )
+                return True
+            if (
+                not need_audio
+                and old["need_audio"]
+                and old["audio_plan"] is None
+                and requested_priority < old["priority"]
+            ):
+                with self.resources.db() as db:
+                    db.execute(
+                        "UPDATE remote_jobs SET need_audio=0,followup=? WHERE id=?",
+                        (
+                            canonical({"audio_plan": None, "priority": old["priority"]}).decode(),
+                            old["id"],
+                        ),
+                    )
+                return True
         if not need_audio or old["state"] == "failed":
             return False
         additional_audio = not old["need_audio"]
+        if additional_audio:
+            priority = requested_priority
         if old["state"] in {"ready", "delivered"} and audio_plan and old["need_audio"]:
             artifacts = json.loads(old["artifacts"] or "[]")
             audio_sources = {item["source"] for item in artifacts if item["kind"] == "audio"}
@@ -412,6 +505,8 @@ class DownloadService:
         if old["state"] in {"queued", "running"}:
             with self.resources.db() as db:
                 db.execute("UPDATE remote_jobs SET need_audio=1 WHERE id=?", (old["id"],))
+                if old["followup"] and json.loads(old["followup"]).get("audio_plan") is None:
+                    db.execute("UPDATE remote_jobs SET followup=NULL WHERE id=?", (old["id"],))
                 if old["state"] == "queued" and audio_plan is not None:
                     db.execute(
                         "UPDATE remote_jobs SET audio_plan=? WHERE id=?", (plan_json, old["id"])
@@ -438,9 +533,9 @@ class DownloadService:
                     """UPDATE remote_jobs SET id=?,state='queued',need_audio=1,
                     created_at=?,updated_at=?,retry_at=0,attempts=0,error=NULL,
                     audio_state=NULL,artifacts=NULL,batch_id=NULL,cleaned=0,audio_plan=?,followup=NULL,
-                    html_kind=NULL,html_digest=NULL
+                    html_kind=NULL,html_digest=NULL,priority=?
                     WHERE id=?""",
-                    (uuid.uuid4().hex, self.clock(), self.clock(), plan_json, old["id"]),
+                    (uuid.uuid4().hex, self.clock(), self.clock(), plan_json, priority, old["id"]),
                 )
             return True
         return False
@@ -462,9 +557,13 @@ class DownloadService:
         resources = []
         html_kind, html_digest = None, None
         kinds = (
-            (["audio"] if audio_state == "ready" else [])
-            if job["audio_plan"]
-            else (["html", "audio"] if audio_state == "ready" else ["html"])
+            (["image"] if audio_state == "ready" else [])
+            if job["image_plan"]
+            else (
+                (["audio"] if audio_state == "ready" else [])
+                if job["audio_plan"]
+                else (["html", "audio"] if audio_state == "ready" else ["html"])
+            )
         )
         for kind in kinds:
             row = self.resources.metadata(job["word"], kind) or {}
@@ -536,7 +635,22 @@ class DownloadService:
                     )
                 self._state("downloading")
                 try:
-                    if job["audio_plan"]:
+                    if job["image_plan"]:
+                        plan = json.loads(job["image_plan"])
+                        try:
+                            if self.resources._cached(job["word"], "image") is None:
+                                content = self.resources.fetch_image(plan["url"])
+                                try:
+                                    validate_jpeg(content)
+                                except ValueError as error:
+                                    raise ResourceError(str(error)) from error
+                                self.resources._save(
+                                    job["word"], "image", content, 200, plan["url"]
+                                )
+                            audio_state = "ready"
+                        except NoImage:
+                            audio_state = "no_image"
+                    elif job["audio_plan"]:
                         try:
                             self.resources.fetch_audio_from_plan(
                                 job["word"], json.loads(job["audio_plan"])
@@ -686,17 +800,23 @@ class DownloadService:
                 item_size = sum(artifact["size"] for artifact in artifacts)
                 if size + item_size > MAX_TRANSFER_BYTES:
                     break
-                item = {
-                    "id": job["id"],
-                    "word": job["word"],
-                    "audioState": job["audio_state"],
-                    "audioDiscoveryVersion": DISCOVERY_VERSION,
-                    "resources": artifacts,
-                }
+                item = {"id": job["id"], "word": job["word"], "resources": artifacts}
+                if job["image_plan"]:
+                    item.update(
+                        imagePlan=json.loads(job["image_plan"]), imageState=job["audio_state"]
+                    )
+                else:
+                    item.update(
+                        audioState=job["audio_state"], audioDiscoveryVersion=DISCOVERY_VERSION
+                    )
                 if job["audio_plan"]:
                     item["audioPlan"] = json.loads(job["audio_plan"])
                 candidate = {
-                    "manifest": {"protocol": PROTOCOL, "id": batch_id, "items": items + [item]},
+                    "manifest": {
+                        "protocol": IMAGE_PROTOCOL,
+                        "id": batch_id,
+                        "items": items + [item],
+                    },
                     "digest": "0" * 64,
                 }
                 if len(canonical(candidate)) > MAX_MANIFEST_BYTES:
@@ -705,7 +825,8 @@ class DownloadService:
                 size += item_size
             if not items:
                 return None
-            manifest = {"protocol": PROTOCOL, "id": batch_id, "items": items}
+            protocol = IMAGE_PROTOCOL if any("imagePlan" in item for item in items) else PROTOCOL
+            manifest = {"protocol": protocol, "id": batch_id, "items": items}
             envelope = {"manifest": manifest, "digest": digest(manifest)}
             validate_manifest(envelope)
             db.execute(
@@ -774,19 +895,24 @@ class DownloadService:
                 with file_lock(self.config.data_dir / "cache.lock"):
                     if job["followup"]:
                         followup = json.loads(job["followup"])
+                        image_plan = followup.get("image_plan")
                         with self.resources.db() as db:
                             # Reuse HTML only after the old receipt was committed.
                             db.execute(
-                                """UPDATE remote_jobs SET id=?,state='queued',need_audio=1,
+                                """UPDATE remote_jobs SET id=?,state='queued',need_audio=?,
                                 created_at=?,updated_at=?,retry_at=0,attempts=0,error=NULL,
                                 audio_state=NULL,artifacts=NULL,batch_id=NULL,followup=NULL,
-                                audio_plan=?,priority=?,html_kind=NULL,html_digest=NULL WHERE id=?""",
+                                audio_plan=?,image_plan=?,priority=?,html_kind=NULL,html_digest=NULL WHERE id=?""",
                                 (
                                     uuid.uuid4().hex,
+                                    int(image_plan is None),
                                     self.clock(),
                                     self.clock(),
                                     canonical(followup["audio_plan"]).decode()
-                                    if followup["audio_plan"] is not None
+                                    if followup.get("audio_plan") is not None
+                                    else None,
+                                    canonical(image_plan).decode()
+                                    if image_plan is not None
                                     else None,
                                     followup["priority"],
                                     job["id"],
@@ -794,7 +920,7 @@ class DownloadService:
                             )
                         self.wake.set()
                         continue
-                    for kind in ("html", "audio"):
+                    for kind in ("html", "audio", "image"):
                         self.resources.path(job["word"], kind).unlink(missing_ok=True)
                         directory = os.open(self.config.data_dir / kind, os.O_RDONLY)
                         try:
@@ -820,11 +946,14 @@ class DownloadService:
             categories = dict.fromkeys((*get_args(PageKind), "missing", "unusable"), 0)
             for kind, count in db.execute(
                 """SELECT html_kind,COUNT(*) FROM remote_jobs
-                WHERE state='ready' AND audio_plan IS NULL GROUP BY html_kind"""
+                WHERE state='ready' AND audio_plan IS NULL AND image_plan IS NULL GROUP BY html_kind"""
             ):
                 categories[kind if kind in categories else "unusable"] += count
             audio_only = db.execute(
                 "SELECT COUNT(*) FROM remote_jobs WHERE state='ready' AND audio_plan IS NOT NULL"
+            ).fetchone()[0]
+            image_only = db.execute(
+                "SELECT COUNT(*) FROM remote_jobs WHERE state='ready' AND image_plan IS NOT NULL"
             ).fetchone()[0]
             usage = db.execute("SELECT * FROM remote_usage WHERE day=?", (day,)).fetchone()
             used_bytes = db.execute(
@@ -839,10 +968,13 @@ class DownloadService:
         return {
             "protocol": PROTOCOL,
             "schedulingVersion": 1,
+            "sourceBacklogVersion": 1,
+            "imagePlansVersion": 1,
             "verbFormsVersion": 1,
             "jobs": jobs,
             "readyHtml": {"total": sum(categories.values()), "categories": categories},
             "readyAudioOnly": audio_only,
+            "readyImageOnly": image_only,
             "state": self.resources.setting("remote_state"),
             "requestsToday": usage["requests"] if usage else 0,
             "requestLimit": self.config.requests_per_day,

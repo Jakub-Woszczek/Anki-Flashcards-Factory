@@ -65,6 +65,10 @@ class NoAudio(ResourceError):
     pass
 
 
+class NoImage(ResourceError):
+    pass
+
+
 class DikiTimeout(ResourceError):
     """One response stalled; other words may still be available."""
 
@@ -147,7 +151,7 @@ class DikiResources:
         self.before_request = before_request
         self.retain_headwords = retain_headwords
         self.session = requests.Session()
-        for directory in (self.root, self.root / "html", self.root / "audio"):
+        for directory in (self.root, self.root / "html", self.root / "audio", self.root / "image"):
             directory.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
             db.executescript("""
@@ -284,7 +288,8 @@ class DikiResources:
 
     def path(self, word, kind):
         key = hashlib.sha256(normalize_word(word).encode()).hexdigest()
-        return self.root / kind / (key + (".html" if kind == "html" else ".mp3"))
+        extension = {"html": ".html", "audio": ".mp3", "image": ".jpg"}[kind]
+        return self.root / kind / (key + extension)
 
     def _cached(self, word, kind):
         # Readers and writers see a consistent file + digest pair across profiles.
@@ -462,8 +467,8 @@ class DikiResources:
             self.request_lock, deadline=self.deadline, clock=self.clock, sleep=self.sleep
         ):
             status, content = self._request(url, "image")
-        if status != 200:
-            raise ResourceError("The advertised Diki image is unavailable")
+        if status == 404:
+            raise NoImage("The advertised Diki image is unavailable")
         return content
 
     def _request(self, url, kind):

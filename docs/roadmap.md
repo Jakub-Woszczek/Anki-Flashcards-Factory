@@ -76,6 +76,10 @@ background Anki/inventory/index comparison per launch. See
 [remote scheduling](features/remote-downloads.md)
 and [ADR 0009](decisions/0009-remote-preparation-scheduling.md).
 
+Since 2026-12-01, the remaining source vocabulary forms a third, lowest-priority
+tier. Both source tiers include direct Diki pictures and advertised form audio;
+the existing-note inventory continues to request missing HTML only.
+
 ## Future discussion: example sentences in Anki notes
 
 The owner added example extraction to see word usage during CLI lookup. There

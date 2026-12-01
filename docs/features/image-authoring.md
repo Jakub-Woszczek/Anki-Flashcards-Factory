@@ -46,6 +46,24 @@ Picture-detail pages, additional thumbnail sources, and Polish meaning-ID labels
 are pending exploration in [the owner's todo list](../todo.md), not part of this
 parser's accepted behavior.
 
+### Remote preparation — 2026-12-01
+
+Automatic remote preparation now includes these same direct Diki pictures for
+both source tiers: first-100 buffers, then remaining vocabulary below existing-note
+HTML coverage. Plans come from retained selected-entry HTML and carry its digest;
+the worker downloads only the bounded advertised JPEG URL. Images are independent
+of HTML/audio work and share the worker's request/runtime/storage limits.
+
+The Mac validates provenance and JPEG bytes, normalizes into the same local
+candidate/asset cache, commits/fsyncs files and index, and reads back before ACK.
+Opening the picker offline then reuses those assets without a Diki request.
+Preparation does not choose an image. Confirmed missing pictures have durable
+HTML-bound receipts; transfer failures and lost ACKs resume through the existing
+journals. The import-only cache handle does not run provider usage delivery.
+Newly imported HTML can produce picture goals for a subsequent launch's finite
+drain. See [full-source preparation](remote-downloads.md#full-source-preparation--2026-12-01)
+for rollout and verification.
+
 ### External picker
 
 **Add image / Search images** opens an in-app dialog and performs direct text

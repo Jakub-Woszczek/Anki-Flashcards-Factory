@@ -12,6 +12,7 @@ import requests
 
 from external_apis.diki_api import resolve_lookup
 from external_apis.diki_audio import DISCOVERY_VERSION, discover_audio_urls, validate_audio_plan
+from external_apis.diki_images import image_key, image_plans, validate_image_source
 from external_apis.diki_resources import file_lock, normalize_word
 from external_apis.diki_transfer import (
     ID,
@@ -79,7 +80,9 @@ def atomic_file(path, content):
 
 
 class RemoteDownloads:
-    def __init__(self, url, token, *, session=None, stop=None, preserve_existing=False):
+    def __init__(
+        self, url, token, *, session=None, stop=None, preserve_existing=False, images=None
+    ):
         self.url = server_url(url)
         if not 32 <= len(token) <= 256 or any(not 33 <= ord(c) <= 126 for c in token):
             raise RemoteError(
@@ -90,6 +93,8 @@ class RemoteDownloads:
         self.session.headers["Authorization"] = "Bearer " + token
         self.stop = stop
         self.preserve_existing = preserve_existing
+        self._images = images
+        self._owns_images = False
 
     def _check_stop(self):
         if self.stop is not None and self.stop.is_set():
@@ -97,6 +102,16 @@ class RemoteDownloads:
 
     def close(self):
         self.session.close()
+        if self._owns_images and self._images is not None:
+            self._images.close()
+
+    def image_resources(self):
+        if self._images is None:
+            from external_apis.image_resources import ImageResources
+
+            self._images = ImageResources(track_usage=False)
+            self._owns_images = True
+        return self._images
 
     def _request(self, method, path, **kwargs):
         self._check_stop()
@@ -149,6 +164,12 @@ class RemoteDownloads:
             )
         return status
 
+    def require_source_backlog(self):
+        status = self.require_scheduling()
+        if status.get("sourceBacklogVersion") != 1:
+            raise RemoteError("Update the remote worker to enable full-source preparation")
+        return status
+
     def submit(
         self,
         words,
@@ -160,7 +181,7 @@ class RemoteDownloads:
         priority=None,
         remember=False,
     ):
-        if priority not in {None, "buffer", "coverage"} or (
+        if priority not in {None, "buffer", "coverage", "source_backlog"} or (
             priority == "coverage" and not html_only
         ):
             raise ValueError("Coverage priority is for HTML-only preparation")
@@ -319,12 +340,11 @@ class RemoteDownloads:
                     raise RemoteError("Local audio discovery changed; rerun to resume")
                 db.execute("DELETE FROM resource_failures WHERE word=? AND kind='audio'", (word,))
 
-    def submit_verb_audio(self, words, resources, *, remember=True):
+    def submit_verb_audio(self, words, resources, *, remember=True, priority="buffer"):
         """Independent URL-addressed form goals; never look up an inflection as a word."""
+        if priority not in {"buffer", "source_backlog"}:
+            raise ValueError("Form recordings require a source preparation priority")
         records = {}
-        with resources.db() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS remote_submissions (
-                origin TEXT NOT NULL, goal TEXT NOT NULL, PRIMARY KEY(origin,goal))""")
         for query in dict.fromkeys(words):
             self._check_stop()
             content = resources._cached(query, "html")
@@ -338,13 +358,42 @@ class RemoteDownloads:
                 if resources.reuse_form_recording(plan):
                     continue
                 records.setdefault(
-                    key, {"word": key, "need_audio": True, "priority": "buffer", "audio_plan": plan}
+                    key, {"word": key, "need_audio": True, "priority": priority, "audio_plan": plan}
                 )
+        return self._submit_media(
+            list(records.values()), resources, remember=remember, capability="verbFormsVersion"
+        )
+
+    def submit_images(self, words, resources, *, remember=True, priority="buffer"):
+        if priority not in {"buffer", "source_backlog"}:
+            raise ValueError("Pictures require a source preparation priority")
+        records = {}
+        for query in dict.fromkeys(words):
+            self._check_stop()
+            content = resources._cached(query, "html")
+            if content is None:
+                continue
+            for plan in image_plans(content, query):
+                if self.image_resources().diki_prepared(plan):
+                    continue
+                key = image_key(plan["url"])
+                records.setdefault(
+                    key,
+                    {"word": key, "need_audio": False, "priority": priority, "image_plan": plan},
+                )
+        return self._submit_media(
+            list(records.values()), resources, remember=remember, capability="imagePlansVersion"
+        )
+
+    def _submit_media(self, records, resources, *, remember, capability):
         if not records:
             return {"queued": 0, "alreadyKnown": 0}
         status = self.status()
-        if not isinstance(status, dict) or status.get("verbFormsVersion") != 1:
-            raise RemoteError("Update the remote worker to enable verb-form recording preparation")
+        if not isinstance(status, dict) or status.get(capability) != 1:
+            raise RemoteError(f"Update the remote worker to enable {capability} preparation")
+        with resources.db() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS remote_submissions (
+                origin TEXT NOT NULL, goal TEXT NOT NULL, PRIMARY KEY(origin,goal))""")
         origin = hashlib.sha256(self.url.encode()).hexdigest()
         with resources.db() as db:
             accepted = (
@@ -359,7 +408,7 @@ class RemoteDownloads:
             )
         fresh = [
             record
-            for record in records.values()
+            for record in records
             if hashlib.sha256(canonical(record)).hexdigest() not in accepted
         ]
         queued = known = 0
@@ -373,17 +422,18 @@ class RemoteDownloads:
                 batches.append([])
             batches[-1].append(record)
         for batch in batches:
+            self._check_stop()
             result = self._json("POST", "/v1/jobs", json={"items": batch})
             if not isinstance(result, dict) or any(
                 type(result.get(k)) is not int for k in ("queued", "alreadyKnown")
             ):
-                raise RemoteError("Invalid verb recording submission receipt")
+                raise RemoteError("Invalid media submission receipt")
             if (
                 result["queued"] < 0
                 or result["alreadyKnown"] < 0
                 or result["queued"] + result["alreadyKnown"] != len(batch)
             ):
-                raise RemoteError("Invalid verb recording submission totals")
+                raise RemoteError("Invalid media submission totals")
             queued += result["queued"]
             known += result["alreadyKnown"]
             if remember:
@@ -398,6 +448,13 @@ class RemoteDownloads:
         return {"queued": queued, "alreadyKnown": known}
 
     def _local_context(self, item, contents, resources):
+        if "imagePlan" in item:
+            plan = item["imagePlan"]
+            html = resources._cached(plan["query"], "html")
+            if html is None:
+                raise RemoteError("Image-only transfer requires the original local HTML")
+            validate_image_source(html, plan)
+            contents["html"] = html
         if "audioPlan" in item:
             plan = item["audioPlan"]
             query = plan.get("verbForm", {}).get("query", item["word"])
@@ -445,6 +502,15 @@ class RemoteDownloads:
 
     def _import(self, item, contents, resources):
         word = item["word"]
+        if "imagePlan" in item:
+            from external_apis.image_sources import ImageError
+
+            self._local_context(item, {}, resources)
+            try:
+                self.image_resources().import_diki(item["imagePlan"], contents.get("image"))
+            except ImageError as error:
+                raise RemoteError(f"Picture import failed: {error}") from error
+            return
         if "verbForm" in item.get("audioPlan", {}):
             plan = item["audioPlan"]
             self._local_context(item, {}, resources)
@@ -535,6 +601,10 @@ class RemoteDownloads:
         outcomes = []
         for item, original in zip(manifest["items"], all_contents, strict=True):
             word = item["word"]
+            if "imagePlan" in item:
+                self._verify_image(item, resources)
+                outcomes.append({"word": word, "imageState": item["imageState"]})
+                continue
             if "verbForm" in item.get("audioPlan", {}):
                 self._local_context(item, {}, resources)
                 row = resources.metadata(word, "audio") or {}
@@ -593,6 +663,13 @@ class RemoteDownloads:
         # cache outcome rather than pretending different source digests are equal.
         atomic_file(journal / "reconciled.json", canonical(outcomes))
 
+    def _verify_image(self, item, resources):
+        self._local_context(item, {}, resources)
+        if not self.image_resources().diki_prepared(
+            item["imagePlan"], require_asset=item["imageState"] == "ready"
+        ):
+            raise RemoteError("Imported picture/receipt is not durably available")
+
     def _transfer(self, envelope, journal, resources):
         self._check_stop()
         if journal.is_symlink():
@@ -623,6 +700,9 @@ class RemoteDownloads:
             self._import(item, contents, resources)
         # Re-read the committed cache; a failed write must never lead to ACK.
         for item in [] if self.preserve_existing else manifest["items"]:
+            if "imagePlan" in item:
+                self._verify_image(item, resources)
+                continue
             contents = self._local_context(item, {}, resources)
             for artifact in item["resources"]:
                 content = resources._cached(item["word"], artifact["kind"])

@@ -1,6 +1,6 @@
 """Word-list discovery and disk-only offline coverage, without Anki dependencies."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from backend.settings import data_path, words_directory
 from external_apis.diki_resources import DikiResources, normalize_word
@@ -13,11 +13,16 @@ class WordList:
     entries: int
     invalid: int = 0
     error: str | None = None
+    buffer_words: list[str] = field(default_factory=list)
 
 
-def discover_lists(directory=None, *, entry_limit: int | None = None) -> list[WordList]:
+def discover_lists(
+    directory=None, *, entry_limit: int | None = None, buffer_entries: int | None = None
+) -> list[WordList]:
     if entry_limit is not None and entry_limit < 1:
         raise ValueError("Entry limit must be positive")
+    if buffer_entries is not None and buffer_entries < 1:
+        raise ValueError("Buffer size must be positive")
     root = (data_path(directory) if directory is not None else words_directory()).resolve()
     paths = sorted(
         root.rglob("*.txt"),
@@ -41,13 +46,18 @@ def discover_lists(directory=None, *, entry_limit: int | None = None) -> list[Wo
             # Occurrences, including duplicates/invalid entries, consume positions.
             if entry_limit is not None:
                 lines = lines[:entry_limit]
-            words, invalid = {}, 0
-            for line in lines:
+            words, buffer, invalid = {}, {}, 0
+            for position, line in enumerate(lines):
                 try:
-                    words.setdefault(normalize_word(line), None)
+                    word = normalize_word(line)
+                    words.setdefault(word, None)
+                    if buffer_entries is not None and position < buffer_entries:
+                        buffer.setdefault(word, None)
                 except ValueError:
                     invalid += 1
-            lists.append(WordList(name, list(words), len(lines), invalid))
+            lists.append(
+                WordList(name, list(words), len(lines), invalid, buffer_words=list(buffer))
+            )
         except (OSError, UnicodeError) as error:
             lists.append(WordList(name, [], 0, error=str(error)))
     return lists

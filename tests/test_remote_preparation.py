@@ -57,6 +57,52 @@ class TestScheduledRemote(RemoteFixture):
         self.assertEqual(self.get.call_count, 2)
         self.assertEqual(self.service.status()["jobs"], {"queued": 1, "ready": 1})
 
+    def test_three_priorities_choose_eligible_work_and_promote_source_backlog(self):
+        self.service.config.batch_words = 1
+        self.get.side_effect = self.word_responses
+        self.client.submit(["later", "urgent"], self.local, priority="source_backlog")
+        self.client.submit(["existing"], self.local, html_only=True, priority="coverage")
+        self.client.submit(["urgent"], self.local, priority="buffer")
+        self.service.run_cycle()
+        self.assertIn("q=urgent", self.get.call_args_list[0].args[0])
+        self.service.run_cycle()
+        self.assertIn("q=existing", self.get.call_args_list[2].args[0])
+        self.service.run_cycle()
+        self.assertIn("q=later", self.get.call_args_list[3].args[0])
+        self.assertEqual(self.get.call_count, 5)
+
+    def test_html_coverage_keeps_source_enrichment_at_its_own_priority(self):
+        self.service.config.batch_words = 1
+        self.get.side_effect = self.word_responses
+        for source_first in (True, False):
+            word, other = f"shared{int(source_first)}", f"existing{int(source_first)}"
+            goals = [
+                {"word": word, "need_audio": True, "priority": "source_backlog"},
+                {"word": word, "need_audio": False, "priority": "coverage"},
+            ]
+            if not source_first:
+                goals.reverse()
+            for goal in goals:
+                self.service.submit([goal])
+            self.service.submit([{"word": other, "need_audio": False, "priority": "coverage"}])
+            before = self.get.call_count
+            self.service.run_cycle()
+            self.service.run_cycle()
+            self.assertEqual(self.get.call_count - before, 2)
+            self.assertTrue(
+                all("/mp3/" not in call.args[0] for call in self.get.call_args_list[before:])
+            )
+            self.client.pull(self.local)
+            with self.service.resources.db() as db:
+                row = db.execute(
+                    "SELECT priority FROM remote_jobs WHERE word=?", (word,)
+                ).fetchone()
+            self.assertEqual(row[0], 2)
+            self.service.run_cycle()
+            self.client.pull(self.local)
+            self.assertEqual(self.get.call_count - before, 3)
+            self.assertIsNotNone(self.local._cached(word, "audio"))
+
     def test_duplicate_goals_in_one_submission_keep_the_stronger_requirement(self):
         result = self.service.submit(
             [
@@ -318,14 +364,22 @@ class TestPreparationCoordinator(RemoteFixture):
             )
         )
         submitted = [item for body in self.adapter.job_bodies for item in body["items"]]
-        self.assertEqual(len(submitted), 102)
-        self.assertNotIn("beyond", [item["word"] for item in submitted])
-        self.assertNotIn("word100", [item["word"] for item in submitted])
-        self.assertEqual(submitted[-1]["priority"], "coverage")
-        self.assertFalse(submitted[-1]["need_audio"])
+        self.assertEqual(len(submitted), 104)
+        self.assertEqual(submitted[101]["priority"], "coverage")
+        self.assertFalse(submitted[101]["need_audio"])
+        self.assertEqual(
+            [(item["word"], item["priority"]) for item in submitted[-2:]],
+            [("word100", "source_backlog"), ("beyond", "source_backlog")],
+        )
         main.write_text("\n".join(words[1:]) + "\n")
         preparation.notify()
-        self.wait_for(lambda: preparation.status()["queued"] == 103)
+        self.wait_for(
+            lambda: any(
+                item["word"] == "word100" and item["priority"] == "buffer"
+                for body in self.adapter.job_bodies[3:]
+                for item in body["items"]
+            )
+        )
         self.assertEqual(
             self.adapter.job_bodies[-1]["items"],
             [{"word": "word100", "need_audio": True, "priority": "buffer"}],
@@ -447,6 +501,12 @@ class TestInventoryAndWindows(TestCase):
         self.assertEqual(rows[1].words, ["repeat"])
         self.assertEqual(rows[1].invalid, 1)
         self.assertEqual(len(rows), 2)
+        complete = discover_lists(self.root, buffer_entries=100)
+        self.assertEqual(complete[0].buffer_words, ["same", "Polish", "polish"])
+        self.assertEqual(complete[0].words, ["same", "Polish", "polish", "never"])
+        self.assertEqual(complete[1].buffer_words, ["repeat"])
+        self.assertEqual(complete[1].words, ["repeat", "outside"])
+        self.assertEqual(complete[1].invalid, 1)
 
     def test_one_time_export_uses_contract_types_and_reports_invalid_fields(self):
         models = [

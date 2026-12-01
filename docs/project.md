@@ -106,6 +106,11 @@ rolling snapshot collected over weeks. Routine refreshing is unnecessary; source
 changes exposed by checks will be evaluated manually by the owner. See
 [ADR 0003](decisions/0003-rolling-diki-snapshot.md).
 
+Since 2026-12-01, automatic preparation also covers the rest of every source file,
+after buffer work and existing-note HTML coverage. Both source tiers prepare main
+audio, advertised verb-form recordings, and direct Diki pictures as well as HTML.
+The 100-entry window defines priority rather than limiting the eventual dataset.
+
 ## Audience and scope boundary
 
 The primary user is the project owner. Publishing the code on GitHub does not

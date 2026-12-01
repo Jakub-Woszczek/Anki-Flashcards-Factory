@@ -1,6 +1,6 @@
 # Feature map and specification coverage
 
-Last updated: 2026-11-30.
+Last updated: 2026-12-01.
 
 This is a living capability inventory. "Present" means observed in code or live
 Anki where noted, not that every path meets its intended contract or was freshly
@@ -18,9 +18,9 @@ tested. Specification status and implementation status are separate.
 | Save completion and recovery | Complete processed entries with useful feedback | `S-001` implemented: acknowledged creation with unavailable confirmation warns precisely and advances; actual mismatches/updates remain strict. Local source-removal failure has an explicit restart-safe retry |
 | Tag/flag review | Revisit items marked during study for later editing, deleting, or reconsideration | Present; red/orange both mean attention needed. Exact completion behavior remains open. [Feature](features/marked-note-review.md) |
 | LLM assistance | Quickly understand words and disparate Polish alternatives | Present via optional Gemini integration; purpose confirmed. [Feature](features/llm-assistance.md) |
-| Resource cache and prefetch | Offline additions plus reusable source data for old-note checks | Shared retained HTML/audio plus automatic 100-entry-per-file remote preparation and saved existing-note HTML inventory. Population/worker rollout is separate. [Feature](features/offline-cache.md) |
+| Resource cache and prefetch | Offline additions plus reusable source data for old-note checks | Automatic complete-source preparation: first-100 buffers, existing-note HTML coverage, then remaining vocabulary; both source tiers include audio/forms/direct pictures. Population/worker rollout is separate. [Feature](features/offline-cache.md) |
 | Existing-note HTML coverage | See strict entries coverage and manually review other HTML categories | Percentage bar/count legend with separate missing/unusable HTML; category-filterable note list hides missing downloads by default. Saved-first startup statistics, then one background Anki/inventory/local-index comparison. Background cache/note scans show [measured loading progress](features/offline-cache.md#loading-progress). [Feature](features/offline-cache.md#strict-coverage-for-existing-anki-notes), [ADR 0010](decisions/0010-existing-note-html-coverage.md) |
-| Remote dictionary preparation | Fetch while the Mac sleeps and import completed work in background | Priority buffers/coverage, one finite startup drain with immediate import/ACK, asynchronous replenishment, and recovery. Original manual path verified live; updated worker required for scheduling. [Feature](features/remote-downloads.md) |
+| Remote dictionary preparation | Fetch while the Mac sleeps and import completed work in background | Three priority tiers, tier-aware form audio, independent Diki picture transfers into the offline picker, one finite startup drain/import/ACK, and recovery. Daily HTTP-attempt default 800; worker redeployment required. [Feature](features/remote-downloads.md#full-source-preparation--2026-12-01) |
 | Node connection status | See whether the remote API is reachable and authenticated | Header status button checks on appearance/click, with independent short-timeout status requests and no dictionary fetching. [Details](features/remote-downloads.md#node-connection-indicator) |
 | Separate code/data storage | Keep mutable vocabulary, resources, and recovery data out of code commits | Implemented: one required `ANKI_FACTORY_DATA_DIR`; durable data including HTML/MP3 and SQLite is versioned separately. [Layout and migration](features/data-storage.md) |
 | Pronunciation audio | Obtain relevant-word audio; either dialect acceptable | Present. British-first is historical fallback, not a hard preference. [Diki contract](contracts/diki.md#pronunciation-audio) |
@@ -48,6 +48,7 @@ Contracts and ADRs retain ownership of detailed rules and decisions.
 
 | Completed | Change | Documentation |
 | --- | --- | --- |
+| 2026-12-01 | Added complete-source preparation below first-100 buffers and Anki HTML coverage, tier-aware form audio, remote Diki pictures/offline picker reuse, and an 800-request daily default | [Full-source preparation and verification](features/remote-downloads.md#full-source-preparation--2026-12-01) |
 | 2026-11-30 | Included the shared image/verb-form parser modules in the worker image and added a build-time import check; verified Linux/amd64 startup locally | [Worker image import coverage](features/remote-downloads.md#worker-image-import-coverage--2026-11-30) |
 | 2026-11-29 | Made the approved collapsed **past forms** reveal and manual form-audio controls the authoring default after the `shrink` test-note trial | [Collapsed forms](features/verb-forms.md#collapsed-past-forms-and-manual-pronunciation) |
 | 2026-11-29 | Added meaning-linked verb-form authoring, dedicated model/routing, cached per-form recordings, remote preparation, and edge-case reporting | [Verb forms](features/verb-forms.md) |
