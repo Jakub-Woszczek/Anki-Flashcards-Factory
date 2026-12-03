@@ -35,6 +35,12 @@ which never supply English vocabulary identity. Compact related entries are
 scoped using dictionary section headings, excluding their switch-direction links.
 Rows inside `wordByWordTranslation` are not related-entry choices.
 
+Polish translation text preserves the source's visible inline spacing across nested
+markup such as linked words and `.stopword` spans. Extraction concatenates inline
+text nodes before collapsing source whitespace; it must not insert spaces merely
+because a phrase crosses HTML element boundaries. Regression cases cover Diki
+translations such as `ruszanie (czegoś)` and `wzdragać się (przed czymś)`.
+
 For full collocations, detection uses the populated
 `.collocationSearchResults .dictionaryCollocationUnits` structure, its headword,
 and `.collocationUnitHeader` row. Merely mentioning collocations or showing related

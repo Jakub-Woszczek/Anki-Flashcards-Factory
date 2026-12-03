@@ -226,7 +226,7 @@ def _entry_meanings(entities: list[Tag]) -> list[Meaning]:
                     else:
                         spans = []
                     current_row_meanings.extend(
-                        " ".join(span.get_text(separator=" ", strip=True).split()) for span in spans
+                        " ".join(span.get_text(separator="", strip=False).split()) for span in spans
                     )
 
                 if current_row_meanings:

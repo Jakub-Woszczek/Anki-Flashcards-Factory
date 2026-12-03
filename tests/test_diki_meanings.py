@@ -78,3 +78,18 @@ class TestDikiMeanings(TestCase):
             ],
         )
         self.assertEqual(parse_meanings(html, "take it"), [])
+
+    def test_translation_extraction_preserves_inline_spacing_around_nested_markup(self):
+        html = """<div class="dictionaryEntity"><div class="hws">
+        <span class="hw">budging</span></div>
+        <ol class="foreignToNativeMeanings"><li>
+        <span class="hw"><a>ruszanie</a> (<span class="stopword">czegoś</span>)</span>
+        </li></ol></div>
+        <div class="dictionaryEntity"><div class="hws">
+        <span class="hw">recoil</span></div>
+        <ol class="foreignToNativeMeanings"><li>
+        <span class="hw"><a>wzdragać się</a> (przed <span class="stopword">czymś</span>)</span>
+        </li></ol></div>"""
+
+        self.assertEqual(parse_translations(html, "budging"), [["ruszanie (czegoś)"]])
+        self.assertEqual(parse_translations(html, "recoil"), [["wzdragać się (przed czymś)"]])
