@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -31,6 +31,32 @@ TIMEOUT = 15
 BLOCK_COOLDOWN = 6 * 60 * 60
 RECOVERY_SUCCESSES = 10
 MAX_PACING_MULTIPLIER = 16
+DIKI_ORIGIN = "https://www.diki.pl"
+
+
+def canonical_diki_html_url(url: str) -> str:
+    """Resolve and constrain a headword link to Diki's English dictionary endpoint."""
+    if not isinstance(url, str) or not url.strip():
+        raise ResourceError("Diki headword link is empty")
+    try:
+        absolute = urljoin(f"{DIKI_ORIGIN}/", url.strip())
+        parsed = urlsplit(absolute)
+        port = parsed.port
+    except ValueError as error:
+        raise ResourceError("Diki headword link is malformed") from error
+    query = parse_qs(parsed.query)
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "www.diki.pl"
+        or port not in {None, 443}
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path != "/slownik-angielskiego"
+        or len(query.get("q", [])) != 1
+        or not query["q"][0].strip()
+    ):
+        raise ResourceError("Diki headword link is not a valid English dictionary URL")
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, parsed.query, ""))
 
 
 def normalize_word(word: str) -> str:
@@ -285,6 +311,13 @@ class DikiResources:
             if row
             else None
         )
+
+    def html_source_query(self, word: str) -> str | None:
+        """Return the query used for a retained HTML response, when recorded."""
+        row = self.metadata(word, "html")
+        if not row or not row.get("source"):
+            return None
+        return parse_qs(urlsplit(row["source"]).query).get("q", [None])[0]
 
     def path(self, word, kind):
         key = hashlib.sha256(normalize_word(word).encode()).hexdigest()
@@ -645,9 +678,14 @@ class DikiResources:
                 self.clock() + self.uniform(max(0, interval - self.jitter), interval + self.jitter),
             )
 
-    def _fetch(self, phrase, kind, refresh, *, audio_plan=None):
+    def _fetch(self, phrase, kind, refresh, *, audio_plan=None, source_url=None):
         word = normalize_word(phrase)
         allowed_sources = json.loads(audio_plan["urls"]) if audio_plan is not None else None
+
+        def cached_html_matches_source():
+            return (
+                source_url is None or (self.metadata(word, kind) or {}).get("source") == source_url
+            )
 
         def usable_audio():
             if allowed_sources is not None:
@@ -656,7 +694,11 @@ class DikiResources:
 
         if not refresh:
             cached = self._cached(word, kind)
-            if cached is not None and (kind == "html" or usable_audio()):
+            if (
+                cached is not None
+                and (kind != "html" or cached_html_matches_source())
+                and (kind == "html" or usable_audio())
+            ):
                 if kind == "html":
                     from external_apis.diki_api import resolve_lookup
 
@@ -669,7 +711,11 @@ class DikiResources:
                             (int(exact), word),
                         )
                 return cached
-            legacy = self._reuse_legacy(word, kind) if audio_plan is None else None
+            legacy = (
+                self._reuse_legacy(word, kind)
+                if audio_plan is None and source_url is None
+                else None
+            )
             if legacy is not None:
                 return legacy
             row = self.metadata(word, kind)
@@ -696,7 +742,11 @@ class DikiResources:
         ):
             if not refresh:
                 cached = self._cached(word, kind)
-                if cached is not None and (kind == "html" or usable_audio()):
+                if (
+                    cached is not None
+                    and (kind != "html" or cached_html_matches_source())
+                    and (kind == "html" or usable_audio())
+                ):
                     return cached
             row = self.metadata(word, kind) or {}
             if audio_plan is not None:
@@ -708,7 +758,7 @@ class DikiResources:
                 raise Deferred(row.get("error") or "Resource is waiting for its next retry")
             try:
                 if kind == "html":
-                    return self._download_html(word)
+                    return self._download_html(word, source_url=source_url)
                 return self._download_audio(word, row, refresh, plan)
             except (BatchDeadline, NoAudio):
                 raise
@@ -722,10 +772,10 @@ class DikiResources:
                 self._failure(word, kind, error)
                 raise
 
-    def _download_html(self, word):
+    def _download_html(self, word, *, source_url=None):
         from external_apis.diki_api import resolve_lookup
 
-        url = "https://www.diki.pl/slownik-angielskiego?" + urlencode({"q": word})
+        url = source_url or f"{DIKI_ORIGIN}/slownik-angielskiego?" + urlencode({"q": word})
         status, content = self._request(url, "html")
         text = content.decode("utf-8", errors="replace")
         self._save(word, "html", content, status, url, bool(resolve_lookup(text, word).meanings))
@@ -886,10 +936,20 @@ class DikiResources:
             logging.getLogger(__name__).exception("Could not write Diki layout diagnostic")
 
     def fetch_html(self, word, *, refresh=False) -> str:
-        from external_apis.diki_api import resolve_lookup
-
         word = normalize_word(word)
         content = self._fetch(word, "html", refresh)
+        return self._finish_html(word, content)
+
+    def fetch_html_url(self, word: str, url: str, *, refresh=False) -> str:
+        """Fetch/cache HTML at a selected headword link, keyed by its headword."""
+        word = normalize_word(word)
+        url = canonical_diki_html_url(url)
+        content = self._fetch(word, "html", refresh, source_url=url)
+        return self._finish_html(word, content)
+
+    def _finish_html(self, word, content):
+        from external_apis.diki_api import resolve_lookup
+
         text = content.decode("utf-8", errors="replace")
         result = resolve_lookup(text, word)
         if result.page and not result.page.recognized:
@@ -899,8 +959,8 @@ class DikiResources:
         return text
 
     def retain_headword(self, word: str, headword: str, text: str):
-        # A queued alias and its resolved headword must both work offline. Keep
-        # existing independent snapshots; only fill missing canonical resources.
+        # Preserve alias HTML under a missing headword key; lookup checks its source
+        # URL before treating that copy as the canonical headword page.
         if headword != word:
             if self._cached(headword, "html") is None:
                 row = self.metadata(word, "html")

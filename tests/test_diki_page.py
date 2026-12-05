@@ -12,7 +12,7 @@ from external_apis.diki_api import DikiApi, resolve_lookup
 from external_apis.diki_page import inspect_page
 from external_apis.diki_resources import Blocked, DikiResources, ResourceError
 from tests.completion_helpers import install_completion, install_source
-from tests.test_diki_headwords import entry
+from tests.test_diki_headwords import entry, linked_entry
 from tests.test_diki_resources import response
 
 CASES = Path(__file__).parent / "diki_cases"
@@ -178,24 +178,41 @@ class TestRecognitionResources(TestCase):
             self.resources.fetch_html("Divert off")
         self.assertFalse(self.resources.path("Divert off", "html").exists())
 
-    def test_ambiguous_choice_reuses_original_html_and_preserves_only_chosen_translations(self):
-        document = entry("take issue with somebody", "nie zgadzać się z kimś") + entry(
-            "take issue with something", "nie zgadzać się z czymś"
-        )
-        self.get.return_value = response(document.encode())
+    def test_ambiguous_choice_fetches_html_for_selected_headword(self):
+        document = linked_entry(
+            "take issue with somebody", "nie zgadzać się z kimś"
+        ) + linked_entry("take issue with something", "nie zgadzać się z czymś")
+        canonical = linked_entry("take issue with somebody", "sprzeciwiać się komuś")
+        self.get.side_effect = [response(document.encode()), response(canonical.encode())]
         api = DikiApi(self.resources)
         result = api.lookup("take issue with sb")
         self.assertEqual(
             result.entry_choices, ["take issue with somebody", "take issue with something"]
         )
         self.assertEqual(result.suggestions, [])
-        self.resources.offline = True
         selected = api.lookup("take issue with sb", headword="take issue with somebody")
-        self.assertEqual(selected.translations, [["nie zgadzać się z kimś"]])
+        self.assertEqual(selected.translations, [["sprzeciwiać się komuś"]])
+        self.assertEqual(
+            self.resources.html_source_query("take issue with somebody"), "take issue with somebody"
+        )
+        self.resources.offline = True
         self.assertEqual(api.lookup("take issue with somebody").translations, selected.translations)
-        self.assertEqual(self.get.call_count, 1)
+        self.assertEqual(self.get.call_count, 2)
         with self.assertRaisesRegex(ResourceError, "not an English"):
             api.lookup("take issue with sb", headword="invented")
+
+    def test_selected_headword_fetch_failure_names_the_required_headword(self):
+        document = linked_entry(
+            "take issue with somebody", "nie zgadzać się z kimś"
+        ) + linked_entry("take issue with something", "nie zgadzać się z czymś")
+        self.get.side_effect = [response(document.encode()), response(b"unavailable", 503)]
+
+        with self.assertRaisesRegex(
+            ResourceError, "Could not fetch the proper Diki HTML for 'take issue with somebody'"
+        ):
+            DikiApi(self.resources).lookup(
+                "take issue with sb", headword="take issue with somebody"
+            )
 
     def test_backend_choice_keeps_source_occurrence_and_exposes_separate_choice_types(self):
         service: Any = FactoryService.__new__(FactoryService)
@@ -207,12 +224,15 @@ class TestRecognitionResources(TestCase):
         service.anki = Mock(last_error=None)
         service.anki.find_notes_by_field.return_value = []
         service.anki.notes_info.return_value = []
-        self.get.return_value = response(
-            (
-                entry("take issue with somebody", "nie zgadzać się z kimś")
-                + entry("take issue with something", "nie zgadzać się z czymś")
-            ).encode()
-        )
+        self.get.side_effect = [
+            response(
+                (
+                    linked_entry("take issue with somebody", "nie zgadzać się z kimś")
+                    + linked_entry("take issue with something", "nie zgadzać się z czymś")
+                ).encode()
+            ),
+            response(linked_entry("take issue with somebody", "sprzeciwiać się komuś").encode()),
+        ]
         first = service.lookup_current(session["id"], entry_id=session["current"]["id"])
         self.assertEqual(first["pageKind"], "entries")
         self.assertFalse(first["exactMatch"])
@@ -224,7 +244,7 @@ class TestRecognitionResources(TestCase):
         )
         self.assertEqual(selected["sourceWord"], "take issue with sb")
         self.assertEqual(selected["resolvedWord"], "take issue with somebody")
-        self.assertEqual(self.get.call_count, 1)
+        self.assertEqual(self.get.call_count, 2)
         self.assertEqual(service.completions.words_path.read_text(), "take issue with sb\nnext\n")
         self.assertEqual(
             service.session(session["id"])["draft"]["lookupQuery"], "take issue with sb"

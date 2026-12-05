@@ -20,6 +20,22 @@ def headwords(entity: Tag) -> list[str]:
     )
 
 
+def headword_url(entities: list[Tag], word: str | None) -> str | None:
+    """Return the selected headword's own Diki link, not a neighboring link."""
+    if word is None:
+        return None
+    for entity in entities:
+        for node in entity.select(":scope > .hws span.hw"):
+            if text(node) != word:
+                continue
+            anchor = node.select_one("a[href]")
+            if anchor is not None:
+                href = anchor.get("href")
+                if isinstance(href, str) and href.strip():
+                    return href.strip()
+    return None
+
+
 def english_entries(soup: BeautifulSoup | Tag) -> list[Tag]:
     scope = soup.select_one("#contentWrapper > .dikiContainer") or soup
     return [

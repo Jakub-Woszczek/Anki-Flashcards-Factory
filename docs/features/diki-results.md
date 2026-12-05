@@ -1,6 +1,6 @@
 # Diki result recognition and lookup choices
 
-Last updated: 2026-11-28. Status: implemented.
+Last updated: 2026-12-05. Status: implemented.
 
 The browser, CLI, and HTML fetch validator share a pure result inspector in
 `external_apis/diki_page.py`. It distinguishes valid source HTML from a resolved
@@ -65,11 +65,23 @@ original `word` query plus `headword`; the backend validates that the headword i
 actually present among full English→Polish entries in the retained response and
 parses only the selected headword's entries. No closest-word guess is made.
 
-The original HTML is reused without requiring a Diki request. Missing canonical
-headword snapshots are seeded for later offline translation/audio use; independent
-existing canonical snapshots are retained. Drafts preserve the lookup query and
-resolved identity, while source completion still concerns the original queued
-occurrence. This also works for stateless marked-note lookup.
+The original response is used to resolve the entry and validate a chosen headword.
+If the selected headword differs from the lookup query, the parser extracts that
+headword's own link from its English→Polish entry and retrieves the page at that
+exact URL. It does not construct a substitute query URL. Diki-relative links are
+resolved against the HTTPS Diki origin and restricted to the English dictionary
+endpoint. Before reusing cached HTML, the lookup checks its recorded source URL
+against the selected link. Alias-sourced cache entries are replaced from that link.
+Case-only reuse continues to follow the case-distinction rules in
+[ADR 0005](../decisions/0005-diki-headwords-and-case.md).
+
+If the required headword link is missing or its HTML cannot be fetched, including
+in offline mode, lookup returns an error identifying the headword and failure. It
+does not silently show translations from the original alias response or construct
+a fallback URL. Drafts preserve the original lookup query and resolved identity,
+while source completion still concerns the original queued occurrence. This also
+works for stateless marked-note lookup. See
+[ADR 0012](../decisions/0012-canonical-headword-html.md).
 
 Examples:
 

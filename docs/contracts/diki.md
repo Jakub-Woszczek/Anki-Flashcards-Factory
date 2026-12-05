@@ -385,8 +385,13 @@ confirmed goals, observed mechanics, and existing-note coverage gap.
 - [`external_apis/diki_api.py`](../../external_apis/diki_api.py), `lookup`, now returns
   a resolved headword, meanings, suggestions, and case-distinct matching metadata.
   Shared entry selection is in `external_apis/diki_entries.py`. The lower-level
-  `parse_meanings`/`get_meanings` helpers retain exact-headword extraction while
-  respecting case-distinct entries; browser/CLI lookup adds unique-entry resolution.
+  pure `parse_meanings` helper retains exact-headword extraction; browser/CLI lookup
+  and `get_meanings` add unique-entry resolution and canonical-link page selection.
+- Lookup checks retained HTML's recorded URL provenance and parses a resolved or
+  explicitly chosen alternate headword from the URL linked by that headword in the
+  selected entry. A failed/missing canonical link is surfaced rather than falling
+  back to alias HTML. See
+  [ADR 0012](../decisions/0012-canonical-headword-html.md).
 - [`backend/services.py`](../../backend/services.py), `lookup_current`, resolves
   Diki first, then checks Anki. Drafts distinguish original `sourceWord` from
   `resolvedWord`; preview and save preserve the resolved spelling. Legacy drafts

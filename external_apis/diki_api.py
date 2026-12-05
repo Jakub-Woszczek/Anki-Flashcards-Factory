@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, NotRequired, TypedDict, cast
 
@@ -5,7 +6,13 @@ from bs4 import BeautifulSoup, Tag
 
 from external_apis.diki_entries import MatchingHeadword, select_entries
 from external_apis.diki_images import entry_images
-from external_apis.diki_page import DikiPage, english_entries, headwords, inspect_page
+from external_apis.diki_page import (
+    DikiPage,
+    english_entries,
+    headword_url,
+    headwords,
+    inspect_page,
+)
 from external_apis.diki_resources import DikiResources, ResourceError
 from external_apis.diki_verb_forms import meaning_sources
 
@@ -32,6 +39,7 @@ class DikiLookup:
     related_entries: list[str] = field(default_factory=list)
     matching_headwords: list[MatchingHeadword] = field(default_factory=list)
     images: list[str] = field(default_factory=list)
+    headword_url: str | None = None
 
     @property
     def translations(self) -> list[list[str]]:
@@ -52,13 +60,39 @@ def resolve_lookup(html: str, phrase: str) -> DikiLookup:
         list(page.related_entries) if page.kind == "related" else [],
         selection.matching_headwords,
         entry_images(selection.entries),
+        headword_url(selection.entries, selection.word),
     )
 
 
 class DikiApi:
-    def __init__(self, resources=None):
+    def __init__(self, resources: Any = None):
         self.resources = resources if resources is not None else DikiResources()
         self.last_error = None
+
+    def _fetch_html_for_query(self, phrase: str) -> str:
+        html = self.resources.fetch_html(phrase)
+        if not isinstance(self.resources, DikiResources):
+            return html
+
+        source_query = self.resources.html_source_query(phrase)
+        if source_query is None:
+            needs_refresh = False
+        else:
+            cached_result = resolve_lookup(html, phrase)
+            same_spelling = (
+                " ".join(source_query.split()).casefold() == " ".join(phrase.split()).casefold()
+            )
+            same_case_is_safe = not cached_result.case_sensitive
+            needs_refresh = not same_spelling or (source_query != phrase and not same_case_is_safe)
+
+        if not needs_refresh:
+            return html
+        try:
+            return self.resources.fetch_html(phrase, refresh=True)
+        except ResourceError as error:
+            raise ResourceError(
+                f"Could not fetch the proper Diki HTML for '{phrase}': {error}"
+            ) from error
 
     def possible_spellings(self, phrase) -> set:
         """
@@ -95,8 +129,8 @@ class DikiApi:
         return phrases
 
     def lookup(self, phrase, *, headword: str | None = None) -> DikiLookup:
-        """One resource read, with per-call failures instead of shared error state."""
-        html = self.resources.fetch_html(phrase)
+        """Resolve a lookup and parse from HTML requested for its selected headword."""
+        html = self._fetch_html_for_query(phrase)
         if headword is not None:
             available = {
                 word
@@ -106,6 +140,48 @@ class DikiApi:
             if headword not in available:
                 raise ResourceError("That headword is not an English→Polish entry in this response")
         result = resolve_lookup(html, headword if headword is not None else phrase)
+        selected_headword = headword or result.word
+        if selected_headword:
+            normalized_headword = " ".join(selected_headword.split())
+            normalized_phrase = " ".join(phrase.split())
+            needs_selected_headword_html = (
+                normalized_headword.casefold() != normalized_phrase.casefold()
+                or (normalized_headword != normalized_phrase and result.case_sensitive)
+            )
+        else:
+            needs_selected_headword_html = False
+        if selected_headword and needs_selected_headword_html:
+            if not result.headword_url:
+                raise ResourceError(
+                    f"No Diki headword link was available for '{selected_headword}'"
+                )
+            fetch_html_url = getattr(self.resources, "fetch_html_url", None)
+            if not callable(fetch_html_url):
+                raise ResourceError(
+                    f"The resource client cannot fetch the Diki headword link for '{selected_headword}'"
+                )
+            try:
+                fetch_at_url = cast(Callable[[str, str], str], fetch_html_url)
+                html = fetch_at_url(selected_headword, result.headword_url)
+            except ResourceError as error:
+                raise ResourceError(
+                    f"Could not fetch the proper Diki HTML for '{selected_headword}' "
+                    f"from its Diki link: {error}"
+                ) from error
+            available = {
+                word
+                for entry in english_entries(BeautifulSoup(html, "html.parser"))
+                for word in headwords(entry)
+            }
+            if selected_headword not in available:
+                raise ResourceError(
+                    f"The proper Diki HTML for '{selected_headword}' did not contain its entry"
+                )
+            result = resolve_lookup(html, selected_headword)
+            if not result.meanings:
+                raise ResourceError(
+                    f"The proper Diki HTML for '{selected_headword}' did not contain its entry"
+                )
         if isinstance(self.resources, DikiResources) and any(
             meaning.get("source") for meaning in result.meanings
         ):
@@ -187,12 +263,10 @@ class DikiApi:
         """
         self.last_error = None
         try:
-            html = self.resources.fetch_html(phrase)
+            return self.lookup(phrase).meanings
         except ResourceError as error:
             self.last_error = str(error)
             return []
-
-        return parse_meanings(html, phrase)
 
 
 def parse_translations(html: str, phrase: str) -> list[list[str]]:

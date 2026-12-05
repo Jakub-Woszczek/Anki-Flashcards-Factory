@@ -46,9 +46,12 @@ global budgets/cooldowns and guard old ACKs against new job generations.
 - Validation uses the current shared result inspector and resolved-headword rules.
   Case-distinct jobs/resources remain separate. Old alias metadata is reinterpreted
   locally rather than forcing a new HTML fetch.
-- Imports seed missing local canonical-headword resources. Server-side alias
-  seeding is disabled because remote payloads are temporary, job-owned outbox data;
-  ACK cleanup must not leave unrequested canonical copies behind.
+- Imports can seed missing local canonical-headword cache keys while preserving
+  source provenance. These alias copies are not necessarily HTML fetched by the
+  canonical link; local lookup verifies provenance and fetches canonical HTML when
+  needed. Server-side alias seeding is disabled because remote payloads are
+  temporary, job-owned outbox data; ACK cleanup must not leave unrequested
+  canonical copies behind.
 - Ordinary transfers remain version 2; image-containing batches use version 3;
   legacy protocol-1/2 manifests remain readable. The
   current audio discovery version is 2; client/server selector versions must match

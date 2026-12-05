@@ -1,6 +1,6 @@
 # Diki cache and background preparation
 
-Last updated: 2026-12-01.
+Last updated: 2026-12-05.
 
 Specification status: full source-file preparation with first-100 buffers,
 saved-first existing-note HTML inventory, and rolling-snapshot retention confirmed.
@@ -133,9 +133,13 @@ image cache; automatic preparation does not select an image for a note. See
 As of 2026-11-21, request and cache keys preserve casing: `Polish` and `polish`
 must not overwrite each other's resources. Lowercase cache paths remain valid.
 An unambiguous non-case-distinct lowercase snapshot can seed a capitalized key
-without a network request. Resolved aliases seed missing canonical-headword
-HTML/audio so a prepared `lead astray` can be saved as `lead somebody astray`
-offline. Existing canonical snapshots are retained.
+without a network request. Resolved aliases can seed a missing canonical-headword
+cache key while preserving the original source URL. That alias copy is not proof
+that HTML was fetched using the headword's actual Diki link: interactive lookup
+checks the recorded source URL and fetches the linked page when needed. If that link
+is missing or its HTML is unavailable, lookup reports the failure rather than
+parsing the alias response as the selected headword. See
+[ADR 0012](../decisions/0012-canonical-headword-html.md).
 
 Audio reuse checks the stored source URL against recordings advertised for the
 selected headword. Old negative audio discovery is reconsidered under version 2;

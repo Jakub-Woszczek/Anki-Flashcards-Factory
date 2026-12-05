@@ -17,8 +17,10 @@ Date: 2026-11-22. Status: Accepted.
 - When several entries remain ambiguous, show their genuine headwords during
   processing and let the owner choose. The owner explicitly confirmed that an
   exact headword match should still resolve automatically. Parse only the chosen
-  headword's entries, from the original retained response, without requiring a new
-  Diki request. Source completion still consumes the original queue occurrence.
+  headword's entries from HTML fetched at its own Diki link. A cached response whose
+  source URL differs is not sufficient; canonical HTML retrieval and its failure
+  behavior are specified in [ADR 0012](0012-canonical-headword-html.md). Source
+  completion still consumes the original queue occurrence.
 - Keep spelling suggestions, ambiguous full-entry choices, and related-entry
   choices separate in the result and UI. Reuse the existing click-to-look-up flow
   for related entries. For each compact related-entry row, offer its first full

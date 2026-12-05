@@ -1,6 +1,6 @@
 # Feature map and specification coverage
 
-Last updated: 2026-12-01.
+Last updated: 2026-12-05.
 
 This is a living capability inventory. "Present" means observed in code or live
 Anki where noted, not that every path meets its intended contract or was freshly
@@ -8,11 +8,11 @@ tested. Specification status and implementation status are separate.
 
 | Capability | Purpose / owner intent | Implementation and specification state |
 | --- | --- | --- |
-| Dictionary CLI and capture | Resolve the Diki English entry, show usage examples, and append chosen vocabulary | Present; browser/CLI now preserve resolved headword casing and distinguish case-specific meanings. [ADR 0005](decisions/0005-diki-headwords-and-case.md). Source: `tools/diki_lookup.py` |
+| Dictionary CLI and capture | Resolve the Diki English entry, show usage examples, and append chosen vocabulary | Present; browser/CLI preserve resolved casing, distinguish case-specific meanings, and parse alias resolutions from HTML fetched at the selected headword's Diki link. [ADR 0005](decisions/0005-diki-headwords-and-case.md), [ADR 0012](decisions/0012-canonical-headword-html.md). Source: `tools/diki_lookup.py` |
 | Word intake and processing | Consume main/book files as pending queues | `Q-001` implemented: discover/open live files, consume exact current occurrences, preserve concurrent capture and recover interrupted removals. Upload/paste, queue editing/creation/deletion retired. [Rules](features/vocabulary-queues.md) |
 | Keyboard word processing | Process vocabulary and dictionary choices with the keyboard | Cmd+Enter creates/updates, Cmd+E discards, WASD/arrows move among translations and Diki alternatives, and unresolved lookup autofocuses with Enter submission. [Shortcuts](features/vocabulary-queues.md#keyboard-workflow), [lookup focus](features/diki-results.md#keyboard-lookup-and-choices) |
 | Translation curation | Choose a diverse, useful set of Diki translation strings | Present; human selection confirmed. Editing/custom additions present, possible selection-only direction not final. [Diki contract](contracts/diki.md) |
-| Diki result recognition | Distinguish English→Polish entries, choices, collocations, and missing/unknown results | Shared structural detection, separate spelling/related/headword choices, offline selected-entry reuse, and durable unknown-layout diagnostics. [Feature](features/diki-results.md), [ADR 0007](decisions/0007-diki-result-recognition.md) |
+| Diki result recognition | Distinguish English→Polish entries, choices, collocations, and missing/unknown results | Shared structural detection, separate spelling/related/headword choices, canonical-headword HTML verification with visible fetch failures, and durable unknown-layout diagnostics. [Feature](features/diki-results.md), [ADR 0007](decisions/0007-diki-result-recognition.md), [ADR 0012](decisions/0012-canonical-headword-html.md) |
 | Anki target routing | Choose global and per-source destinations by note type, retaining one-card overrides | Implemented: home-screen editor, profile-scoped deck IDs, picture-aware routing, custom missing-Diki defaults, and verified destinations/retries. [Behavior and code map](features/anki-target-routing.md), [current collection](contracts/anki.md#current-organization--2026-11-29) |
 | Existing-note refresh | Gradually clean older manual translations through deterministic Diki selection | Present; selected-entry alternative headwords find existing notes while preserving their English spelling and decks. [Feature](features/existing-note-refresh.md), [ADR 0008](decisions/0008-diki-entry-alternatives-and-existing-notes.md) |
 | Save completion and recovery | Complete processed entries with useful feedback | `S-001` implemented: acknowledged creation with unavailable confirmation warns precisely and advances; actual mismatches/updates remain strict. Local source-removal failure has an explicit restart-safe retry |
@@ -48,6 +48,7 @@ Contracts and ADRs retain ownership of detailed rules and decisions.
 
 | Completed | Change | Documentation |
 | --- | --- | --- |
+| 2026-12-05 | Verify cached Diki HTML provenance and fetch the selected headword's page after alias resolution; fail clearly when canonical HTML is unavailable | [Diki results](features/diki-results.md), [offline cache](features/offline-cache.md), [ADR 0012](decisions/0012-canonical-headword-html.md) |
 | 2026-12-01 | Added complete-source preparation below first-100 buffers and Anki HTML coverage, tier-aware form audio, remote Diki pictures/offline picker reuse, and an 800-request daily default | [Full-source preparation and verification](features/remote-downloads.md#full-source-preparation--2026-12-01) |
 | 2026-11-30 | Included the shared image/verb-form parser modules in the worker image and added a build-time import check; verified Linux/amd64 startup locally | [Worker image import coverage](features/remote-downloads.md#worker-image-import-coverage--2026-11-30) |
 | 2026-11-29 | Made the approved collapsed **past forms** reveal and manual form-audio controls the authoring default after the `shrink` test-note trial | [Collapsed forms](features/verb-forms.md#collapsed-past-forms-and-manual-pronunciation) |

@@ -57,9 +57,10 @@ and related-entry suggestions, and implements selection from retained HTML.
 - HTML/audio cache query keys preserve case. Existing lowercase paths and snapshots
   remain valid. A capitalized query can reuse a lowercase snapshot only when local
   parsing finds an unambiguous, non-case-distinct resolution. No automatic refresh.
-- Query aliases seed missing canonical-headword resources, retaining source metadata.
-  Existing canonical snapshots remain intact. This allows prepared `lead astray`
-  resources to serve `lead somebody astray` offline.
+- Query aliases may seed missing canonical-headword cache keys, retaining the
+  original source metadata. Such an alias copy is not treated as canonical HTML by
+  lookup; see [ADR 0012](0012-canonical-headword-html.md). Existing
+  independently fetched canonical snapshots remain intact.
 - Cached audio is reused only if its recorded source URL is advertised for the
   selected headword. Discovery version 2 reconsiders older negative results locally;
   local readiness also reinterprets old no-exact-match HTML without downloading it.

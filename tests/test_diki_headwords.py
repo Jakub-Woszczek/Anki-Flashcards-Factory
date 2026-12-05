@@ -9,7 +9,7 @@ from backend.word_list import append_word
 from external_apis.diki_api import DikiApi, parse_translations, resolve_lookup
 from external_apis.diki_audio import discover_audio_urls
 from external_apis.diki_lists import discover_lists
-from external_apis.diki_resources import CacheMiss, DikiResources
+from external_apis.diki_resources import CacheMiss, DikiResources, ResourceError
 from tests.completion_helpers import install_completion, install_source
 from tests.test_diki_resources import MP3, response
 from tools.diki_lookup import run_lookup
@@ -27,8 +27,20 @@ def entry(word, translation, audio=""):
         <ol class="foreignToNativeMeanings"><li><span class="hw">{translation}</span></li></ol></div>"""
 
 
+def linked_entry(word, translation, audio=""):
+    return entry(word, translation, audio).replace(
+        f'<span class="hw">{word}</span>',
+        f'<span class="hw"><a href="/slownik-angielskiego?q={word.replace(" ", "+")}">{word}</a></span>',
+        1,
+    )
+
+
 POLISH = entry("polish", "polerować", "polish-verb") + entry("Polish", "polski", "polish-language")
 TURKEY = entry("Turkey", "Turcja", "turkey-country") + entry("turkey", "indyk", "turkey-bird")
+SURVEY_ALIAS = linked_entry("survey", "przeprowadzać sondaż")
+SURVEY_CANONICAL = linked_entry("survey", "badanie") + linked_entry(
+    "survey", "przeprowadzać sondaż"
+)
 
 
 class TestDikiHeadwords(TestCase):
@@ -36,8 +48,12 @@ class TestDikiHeadwords(TestCase):
         for query in ("Basel", "basel", " BASEL "):
             result = resolve_lookup(BASEL, query)
             self.assertEqual(result.word, "Basel")
+            self.assertEqual(result.headword_url, "/slownik-angielskiego?q=Basel")
             self.assertEqual(result.translations, [["Bazylea (miasto w Szwajcarii)"]])
         self.assertEqual(resolve_lookup(BASEL, "Basle").word, "Basle")
+        self.assertEqual(
+            resolve_lookup(BASEL, "Basle").headword_url, "/slownik-angielskiego?q=Basle"
+        )
         result = resolve_lookup(ASTRAY, "lead astray")
         self.assertEqual(result.word, "lead somebody astray")
         self.assertEqual(
@@ -94,13 +110,23 @@ class TestDikiHeadwords(TestCase):
             (BASEL, "basel", "Basel"),
             (ASTRAY, "lead astray", "lead somebody astray"),
         ]:
-            api = DikiApi(Mock(fetch_html=Mock(return_value=document)))
+            api = DikiApi(
+                Mock(
+                    fetch_html=Mock(return_value=document),
+                    fetch_html_url=Mock(return_value=document),
+                )
+            )
             with (
                 patch("tools.diki_lookup.ask_save") as save,
                 patch("tools.diki_lookup.display_meanings"),
             ):
                 run_lookup(api, query)
                 save.assert_called_once_with(expected)
+
+    def test_alias_resolution_requires_the_selected_headwords_link(self):
+        resources = Mock(fetch_html=Mock(return_value=entry("survey", "sondaż")))
+        with self.assertRaisesRegex(ResourceError, "No Diki headword link.*survey"):
+            DikiApi(resources).lookup("surveyed")
 
 
 class TestHeadwordResources(TestCase):
@@ -162,9 +188,104 @@ class TestHeadwordResources(TestCase):
         self.assertEqual(self.get.call_count, 1)
         self.assertTrue(self.get.call_args.args[0].endswith("/lead_somebody_astray.mp3"))
         self.resources.offline = True
-        self.assertEqual(DikiApi(self.resources).lookup("lead astray").word, "lead somebody astray")
+        with self.assertRaisesRegex(ResourceError, "proper Diki HTML.*lead somebody astray"):
+            DikiApi(self.resources).lookup("lead astray")
         self.assertEqual(self.resources.fetch_audio("lead somebody astray"), MP3)
         self.assertEqual(self.get.call_count, 1)
+
+    def test_alias_lookup_refetches_and_parses_html_requested_for_resolved_headword(self):
+        alias_html = SURVEY_ALIAS.replace(
+            "/slownik-angielskiego?q=survey", "/slownik-angielskiego?q=survey&via=headword-link"
+        )
+        self.get.side_effect = [
+            response(alias_html.encode()),
+            response(SURVEY_CANONICAL.encode()),
+        ]
+        api = DikiApi(self.resources)
+
+        result = api.lookup("surveyed")
+
+        self.assertEqual(result.word, "survey")
+        self.assertEqual(result.translations, [["badanie"], ["przeprowadzać sondaż"]])
+        self.assertEqual(self.get.call_count, 2)
+        self.assertIn("q=surveyed", self.get.call_args_list[0].args[0])
+        self.assertEqual(
+            self.get.call_args_list[1].args[0],
+            "https://www.diki.pl/slownik-angielskiego?q=survey&via=headword-link",
+        )
+        self.assertEqual(
+            self.resources.html_source_query("survey"),
+            "survey",
+        )
+        metadata = self.resources.metadata("survey", "html")
+        if metadata is None:
+            self.fail("canonical headword HTML metadata was not saved")
+        self.assertEqual(
+            metadata["source"],
+            "https://www.diki.pl/slownik-angielskiego?q=survey&via=headword-link",
+        )
+
+    def test_alias_sourced_canonical_cache_entry_is_refreshed_for_a_direct_headword_lookup(self):
+        self.resources._save(
+            "survey",
+            "html",
+            SURVEY_ALIAS.encode(),
+            200,
+            "https://www.diki.pl/slownik-angielskiego?q=surveyed",
+            True,
+        )
+        self.get.side_effect = None
+        self.get.return_value = response(SURVEY_CANONICAL.encode())
+
+        result = DikiApi(self.resources).lookup("survey")
+
+        self.assertEqual(result.translations, [["badanie"], ["przeprowadzać sondaż"]])
+        self.assertEqual(self.get.call_count, 1)
+        self.assertIn("q=survey", self.get.call_args.args[0])
+        self.assertEqual(self.resources.html_source_query("survey"), "survey")
+
+    def test_canonical_headword_link_rejects_non_diki_targets(self):
+        with self.assertRaisesRegex(ResourceError, "not a valid English dictionary URL"):
+            self.resources.fetch_html_url(
+                "survey", "https://example.com/slownik-angielsko?q=survey"
+            )
+        self.get.assert_not_called()
+
+    def test_canonical_link_fetch_does_not_reuse_a_case_variant_with_another_source_url(self):
+        self.resources._save(
+            "survey",
+            "html",
+            SURVEY_ALIAS.encode(),
+            200,
+            "https://www.diki.pl/slownik-angielskiego?q=surveyed",
+            True,
+        )
+        self.resources.offline = True
+
+        with self.assertRaises(CacheMiss):
+            self.resources.fetch_html_url(
+                "Survey", "https://www.diki.pl/slownik-angielskiego?q=Survey"
+            )
+
+        self.get.assert_not_called()
+
+    def test_offline_alias_sourced_headword_html_fails_with_a_clear_error(self):
+        self.resources._save(
+            "survey",
+            "html",
+            SURVEY_ALIAS.encode(),
+            200,
+            "https://www.diki.pl/slownik-angielskiego?q=surveyed",
+            True,
+        )
+        self.resources.offline = True
+
+        with self.assertRaisesRegex(
+            ResourceError, "Could not fetch the proper Diki HTML for 'survey'"
+        ):
+            DikiApi(self.resources).lookup("survey")
+
+        self.get.assert_not_called()
 
     def test_prefetch_discovery_preserves_case_distinct_words(self):
         folder = self.root / "words"
@@ -198,7 +319,11 @@ class TestHeadwordWorkflow(TestCase):
                 },
             )
             service.diki = DikiApi(
-                Mock(fetch_html=Mock(return_value=document), fetch_audio=Mock(return_value=MP3))
+                Mock(
+                    fetch_html=Mock(return_value=document),
+                    fetch_html_url=Mock(return_value=document),
+                    fetch_audio=Mock(return_value=MP3),
+                )
             )
             service.notes = Mock(get_note_id=Mock(return_value=None))
             service.anki = Mock(last_error=None)

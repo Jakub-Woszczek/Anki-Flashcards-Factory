@@ -47,6 +47,7 @@ distinguish confirmed requirements, current behavior, open decisions, and gaps.
 - [ADR 0009: Automatic remote preparation and immediate background import](decisions/0009-remote-preparation-scheduling.md)
 - [ADR 0010: Strict existing-note HTML coverage and saved-first reconciliation](decisions/0010-existing-note-html-coverage.md)
 - [ADR 0011: Temporary verb-form rollout before the existing-note migration](decisions/0011-verb-form-rollout.md) — remove after that migration.
+- [ADR 0012: Fetch HTML for the selected canonical headword](decisions/0012-canonical-headword-html.md)
 - [Roadmap and deferred discussions](roadmap.md): future ideas and open decisions.
 - [Loose thoughts and possible work](todo.md): the owner's pending ideas and reminders, not implementation plans.
 - [Development-history baseline](review.md#repository-evidence-baseline): recent steps and commit evidence.
