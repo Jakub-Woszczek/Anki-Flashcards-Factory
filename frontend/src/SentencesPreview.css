@@ -1,0 +1,16 @@
+.sentences-preview {
+  border-top: 1px solid #dce5df;
+  padding: 9px 15px;
+  text-align: center;
+}
+
+.sentences-preview > summary {
+  color: #a9c9ad;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.sentences-preview > div {
+  margin-top: 8px;
+}

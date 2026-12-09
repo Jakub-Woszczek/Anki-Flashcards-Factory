@@ -136,14 +136,16 @@ relationship or a strict content guarantee from the name.
 
 | Note type | Fields, in stored order | Current template behavior | Collection note count |
 | --- | --- | --- | ---: |
-| `Basic [reverse+audio]` | `en_word`, `audio_en`, `pl_translation`, `sentences` | Two templates: English/audio with sentence hint → Polish; Polish → English/audio with sentence hint | 1,886 |
-| `Basic [reverse+audio+image]` | `en_word`, `pl_translation`, `audio_en`, `image` | One template: image + Polish → English + audio | 376 |
+| `Basic [reverse+audio]` | `en_word`, `audio_en`, `pl_translation`, `sentences` | Two templates: English/audio with conditional sentence hint → Polish; Polish → English/audio with conditional sentence hint | 1,886 |
+| `Basic [reverse+audio+image]` | `en_word`, `pl_translation`, `audio_en`, `image`, `sentences` | One template: image + Polish → English + audio with conditional sentence hint | 376 |
 | `Basic dikiMiss [+image]` | `en_word`, `pl_translation`, `image` | One template: English → translation field; image not referenced | 36 |
 
 Template behavior comes from the live model definitions, not the model names.
-In particular, the image model currently has one direction despite `reverse`
-appearing in its name. The normal-model counts are observed collection totals;
-this inspection did not audit every normal note's values or generated cards.
+In particular, the image model has one direction despite `reverse` appearing in
+its name. Sentence hints are conditional on nonempty `sentences` fields, so notes
+without examples show no reveal or extra spacing. The normal-model counts are
+observed collection totals; this inspection did not audit every normal note's
+values or generated cards.
 
 The inspected models use Georgia, 20px, centered text, black on white, and wrapping
 CSS. Treat styling as observed appearance until its intended role is reviewed.

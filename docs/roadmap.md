@@ -86,14 +86,13 @@ Since 2026-12-01, the remaining source vocabulary forms a third, lowest-priority
 tier. Both source tiers include direct Diki pictures and advertised form audio;
 the existing-note inventory continues to request missing HTML only.
 
-## Future discussion: example sentences in Anki notes
+## Completed: example sentences in Anki notes
 
-The owner approved the stored-field appearance and meaning-linked selection rules.
-The existing `take` test note demonstrates the styling. A read-only audit has
-measured recoverable examples and identified ambiguous historical notes. Automatic
-population of new/refreshed notes and any collection-wide write pass are not yet
-implemented or authorized. See the [Diki sentence contract](contracts/diki.md#example-sentences)
-and [audit feature](features/example-sentences.md).
+The approved stored-field appearance and meaning-linked selection rules are
+implemented in the main workflow and Anki templates. A guarded backfill populated
+and verified 1,160 eligible existing notes; 77 candidates with uncertain bolding
+remain optional for future review. See the [Diki sentence contract](contracts/diki.md#example-sentences)
+and [feature record](features/example-sentences.md).
 
 ## Deferred follow-up: existing-note image workflow
 

@@ -15,6 +15,7 @@ from urllib.parse import quote, urlsplit
 from backend.image_workflow import ImageWorkflow
 from backend.note_index import NotesDatabase
 from backend.routing import NORMAL_MAPPING, NORMAL_MODEL, DeckRouting, RoutingError
+from backend.sentence_examples import selected_sentence_field
 from backend.storage import SessionStore, SourceChanged
 from backend.verb_forms import MAPPING as VERB_MAPPING
 from backend.verb_forms import MODEL as VERB_MODEL
@@ -540,6 +541,14 @@ class FactoryService(ImageWorkflow):
             fields[audio_field] = f"[sound:{self._audio_filename(word)}]" if include_audio else ""
         if draft.get("selectedImage"):
             fields["image"] = self.image_resources().media_html(draft["selectedImage"], word)
+        from external_apis.image_resources import IMAGE_MODEL
+
+        if target["modelName"] in {NORMAL_MODEL, VERB_MODEL, IMAGE_MODEL}:
+            sentences, sentence_issues = selected_sentence_field(self.diki, draft, word)
+            # A cache miss is not evidence that an existing manually curated field
+            # should be erased. New notes still receive an empty field value.
+            if not (draft.get("existingNoteId") and "source_html_unavailable" in sentence_issues):
+                fields["sentences"] = sentences
         if target["modelName"] == VERB_MODEL:
             forms, _ = selected_forms(self.diki, draft)
             fields["verb_forms"] = render_forms(forms, self._form_audio_reference)

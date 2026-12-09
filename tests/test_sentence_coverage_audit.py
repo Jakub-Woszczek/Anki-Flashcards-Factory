@@ -1,10 +1,9 @@
 from unittest import TestCase
 
+from external_apis.diki_sentence_examples import render_candidate, unbolded_english_rows
 from tools.audit_sentence_coverage import (
     _resolve_selected_rows,
     _select_translations,
-    _unbolded_english_rows,
-    render_candidate,
 )
 
 
@@ -44,7 +43,7 @@ class TestSentenceCoverageAudit(TestCase):
         self.assertIn("color:#a9bfe0", html)
         self.assertIn("color:#ffffff", html)
         self.assertNotIn("A later example", html)
-        self.assertEqual(_unbolded_english_rows(html), 0)
+        self.assertEqual(unbolded_english_rows(html), 0)
 
     def test_empty_or_unavailable_examples_render_no_field_or_toggle_content(self):
         self.assertEqual(render_candidate("take", []), "")
@@ -62,7 +61,7 @@ class TestSentenceCoverageAudit(TestCase):
             )
         ]
         html = render_candidate("go", rows)
-        self.assertEqual(_unbolded_english_rows(html), 1)
+        self.assertEqual(unbolded_english_rows(html), 1)
 
     def test_duplicate_translation_uses_first_diki_row_as_decided(self):
         meanings = [
@@ -94,7 +93,7 @@ class TestSentenceCoverageAudit(TestCase):
                     )
                 ]
                 rendered = render_candidate(word, rows, alternatives)
-                self.assertEqual(_unbolded_english_rows(rendered), 0)
+                self.assertEqual(unbolded_english_rows(rendered), 0)
                 self.assertIn("<b>", rendered)
 
     def test_headword_priority_prefers_primary_before_alternate(self):
@@ -135,7 +134,7 @@ class TestSentenceCoverageAudit(TestCase):
                     )
                 ]
                 rendered = render_candidate(word, rows)
-                self.assertEqual(_unbolded_english_rows(rendered), 0)
+                self.assertEqual(unbolded_english_rows(rendered), 0)
                 self.assertIn(f"<b>{inflected}</b>", rendered)
         # The fixed particle remains `in`; it is never inflected to `ining`.
         wrong_particle = [
@@ -147,7 +146,7 @@ class TestSentenceCoverageAudit(TestCase):
                 ["x"],
             )
         ]
-        self.assertEqual(_unbolded_english_rows(render_candidate("close in", wrong_particle)), 1)
+        self.assertEqual(unbolded_english_rows(render_candidate("close in", wrong_particle)), 1)
 
     def test_of_phrase_pluralizes_first_noun_only(self):
         valid = [
@@ -168,8 +167,8 @@ class TestSentenceCoverageAudit(TestCase):
                 ["x"],
             )
         ]
-        self.assertEqual(_unbolded_english_rows(render_candidate("nugget of wisdom", valid)), 0)
-        self.assertEqual(_unbolded_english_rows(render_candidate("nugget of wisdom", invalid)), 1)
+        self.assertEqual(unbolded_english_rows(render_candidate("nugget of wisdom", valid)), 0)
+        self.assertEqual(unbolded_english_rows(render_candidate("nugget of wisdom", invalid)), 1)
 
     def test_unmatched_custom_translation_is_not_guessed(self):
         meanings = [{"translations": ["brać"], "examples": []}]

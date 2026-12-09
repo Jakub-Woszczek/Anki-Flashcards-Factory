@@ -7,8 +7,6 @@ behavior when the owner chooses an item to work on.
 
 - **Existing-note matching:** `Demeanor` does not show an existing note; casing
   is a suspected cause to investigate.
-- **Sentences:** Explore adding sentences to notes. This is a separately scoped
-  feature; see the [deferred discussion](roadmap.md#future-discussion-example-sentences-in-anki-notes).
 - **Performance:** Investigate long requests.
 - **Usage:** Review logs to understand how the owner actually uses the app.
 - **Optional simplification (`Q-002`):** Consider removing unfinished-word draft

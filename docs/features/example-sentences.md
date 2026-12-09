@@ -1,8 +1,7 @@
 # Example sentences in Anki notes
 
-Appearance and content rules accepted 2026-12-09; automatic note authoring and
-collection migration are pending. The [Diki contract](../contracts/diki.md#example-sentences)
-owns the rules.
+Implemented 2026-12-10. The [Diki contract](../contracts/diki.md#example-sentences)
+owns the appearance, selection, and matching rules.
 
 ## Approved appearance and selection
 
@@ -32,14 +31,22 @@ The visual trial is note `take` (`1796853294667`) in `English::test`; it has
 examples for `zabierać` and `przyjmować`, including bold `Take`/`take`. This is a
 live personal note, not a committed fixture.
 
-## Read-only existing-note coverage audit
+## Existing-note audit and backfill
 
 `python -m tools.audit_sentence_coverage` reads the three normal vocabulary note
 types from Anki and integrity-verified retained Diki HTML. It prints aggregate
 counts only by default. `--details` includes per-note status and candidate HTML
 for review. It does not write to Anki, change the cache, fetch Diki, or save a
-personal-data report file. The report also lists each model's fields so a missing
-`sentences` field is visible before a migration is planned.
+personal-data report file.
+
+`python -m tools.sentence_fields_setup` previews model changes; pass `--apply` to
+add the missing `sentences` field to the image model and make the sentence hints
+conditional on all three supported models. This keeps empty fields from adding
+blank reveal spacing. `python -m tools.populate_sentence_fields` is also a dry
+run; pass `--apply` to write only fully boldable candidates whose sentence fields
+are still empty. It verifies the active profile and note contents before writing,
+then reads every changed field back from Anki. Existing sentence content is never
+overwritten. The backfill does not change note decks or other fields.
 
 ### Live result after phrase-aware matching — 2026-12-10
 
@@ -58,9 +65,13 @@ Coverage by model was 991/1,913 ordinary notes (51.8%), 245/377 image notes
 (65.0%), and 1/1 verb-form note. Of these, 920 ordinary, 240 image, and 0 verb-form
 notes currently have a boldable headword in every candidate example. The image
 model has no `sentences` field yet.
-Three notes already had nonempty sentence fields during this read-only run,
-including the visual test note. Counts are a point-in-time snapshot, not fixed
-expectations.
+Three notes already had nonempty sentence fields during the audit, including the
+visual test note. The image model was subsequently given a `sentences` field and
+conditional reveal. The guarded backfill wrote and verified 1,160 fields: 920
+ordinary notes and 240 image notes. It left all 77 candidates with at least one
+unmatched English headword for optional review, preserved the three existing
+sentence fields, and skipped notes with no selected-row examples. Counts are a
+point-in-time snapshot, not fixed expectations.
 
 The audit only proposes candidates when exact saved Polish values can be matched
 to parsed Diki translations. Ambiguous comma-separated parsing, custom/edited
@@ -71,10 +82,8 @@ headword or common regular inflection are surfaced because bold emphasis cannot 
 applied automatically. Examples are not synthesized from Diki's separate
 additional-sentences section.
 
-The active Anki `Basic [reverse+audio+image]` model currently lacks a `sentences`
-field. Adding that field and a conditional hint to that model is a prerequisite
-for supporting image notes; the read-only audit does not change model definitions.
-
-This audit is a coverage estimate, not the migration itself. It does not resolve
-all policy questions for existing notes or authorize changing collection content.
-No notes are updated by this feature at this stage.
+The main-app creation and refresh path now generates the same meaning-linked field
+from cached Diki HTML. Empty results remain empty; unavailable source HTML during
+an existing-note refresh does not erase its current sentence field. Structural or
+uncertain cases are recorded once in the Diki sentence-example diagnostics log
+without storing raw HTML or Polish note content.
