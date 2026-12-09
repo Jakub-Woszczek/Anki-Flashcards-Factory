@@ -618,7 +618,7 @@ class VerbWorkflowTests(TestCase):
         self.assertEqual(config["sources"]["words.txt"][NORMAL_MODEL]["deckId"], 22)
         self.assertEqual(config["global"][MODEL]["deckId"], decks[DECK])
 
-    def test_existing_verb_note_refreshes_in_place_and_keeps_its_card_decks(self):
+    def test_existing_verb_note_refreshes_in_place_and_moves_all_cards_to_route(self):
         anki = self.service.anki
         anki.add_note(
             "English::Old",
@@ -643,9 +643,9 @@ class VerbWorkflowTests(TestCase):
         self.assertTrue(result["verified"])
         self.assertEqual(anki.add_calls, 1)
         self.assertEqual(anki.notes[123]["fields"]["image"]["value"], "kept image")
-        self.assertEqual(anki.get_note_cards(123)[1]["deckName"], "English::Reverse")
+        self.assertEqual(anki.get_note_cards(123)[1]["deckName"], DECK)
 
-    def test_existing_ordinary_note_is_not_converted_or_moved(self):
+    def test_existing_ordinary_note_is_not_converted_and_moves_to_its_route(self):
         anki = self.service.anki
         anki.add_note(
             "English::Old",
@@ -660,7 +660,7 @@ class VerbWorkflowTests(TestCase):
         self.service.commit_current(self.session["id"], "update", [], None)
         self.assertEqual(anki.notes[123]["modelName"], NORMAL_MODEL)
         self.assertNotIn("verb_forms", anki.notes[123]["fields"])
-        self.assertEqual(anki.decks[123], "English::Old")
+        self.assertEqual(anki.decks[123], "English::8#")
 
     def test_setup_is_idempotent_and_does_not_overwrite_an_existing_model(self):
         base = {

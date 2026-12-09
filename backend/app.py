@@ -343,6 +343,7 @@ def review_item_commit(request: ReviewItemCommitRequest):
         request.deckName,
         request.modelName,
         request.fieldMapping,
+        request.routingToken,
     )
 
 

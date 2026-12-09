@@ -80,6 +80,17 @@ class MemoryAnki:
             {name: {"value": value} for name, value in fields.items()}
         )
 
+    def change_deck(self, card_ids, deck_name):
+        self.last_error = None
+        for _note_id, cards in self.cards.items():
+            if any(card["cardId"] in card_ids for card in cards):
+                for card in cards:
+                    if card["cardId"] in card_ids:
+                        card["deckName"] = deck_name
+        for note_id, _note in self.notes.items():
+            if note_id * 10 in card_ids:
+                self.decks[note_id] = deck_name
+
     def add_tag_to_note(self, note_id, tag):
         self.notes[note_id]["tags"].append(tag)
 
@@ -303,15 +314,15 @@ class TestWordCompletion(TestCase):
         self.assertNotIn("noAudio", self.anki.notes[123]["tags"])
         self.assertEqual(result["removedLines"], 2)
 
-    def test_update_preserves_original_deck_instead_of_queue_target(self):
+    def test_update_moves_all_note_cards_to_selected_destination(self):
         self.anki.add_note("Old deck", "Basic", {"en_word": "take", "pl_translation": "old"}, [])
         result = self.commit("update", 123)
         self.assertTrue(result["verified"])
-        self.assertEqual(self.anki.decks[123], "Old deck")
+        self.assertEqual(self.anki.decks[123], "English")
         self.assertEqual(self.anki.notes[123]["fields"]["pl_translation"]["value"], "brać")
         self.assertEqual(result["noteId"], 123)
 
-    def test_update_preserves_sibling_cards_in_different_decks(self):
+    def test_update_moves_sibling_cards_from_different_decks_together(self):
         self.anki.add_note("Old deck", "Basic", {"en_word": "take", "pl_translation": "old"}, [])
         cards = [
             {"cardId": 1230, "deckName": "Old deck"},
@@ -320,40 +331,66 @@ class TestWordCompletion(TestCase):
         self.anki.cards[123] = copy.deepcopy(cards)
         result = self.commit("update", 123)
         self.assertTrue(result["verified"])
-        self.assertEqual(self.anki.get_note_cards(123), cards)
+        self.assertEqual(
+            self.anki.get_note_cards(123),
+            [
+                {"cardId": 1230, "deckName": "English"},
+                {"cardId": 1231, "deckName": "English"},
+            ],
+        )
 
-    def test_update_retry_verifies_persisted_original_deck_before_cleanup(self):
+    def test_update_refuses_note_type_change_without_modifying_note_or_cards(self):
+        self.anki.add_note("Old deck", "Basic", {"en_word": "take", "pl_translation": "old"}, [])
+        original_fields = copy.deepcopy(self.anki.notes[123]["fields"])
+        target = {**self.target, "modelName": "Basic [reverse+audio+image]"}
+        with self.assertRaisesRegex(ServiceError, "cannot safely convert"):
+            self.service._perform_commit(
+                target,
+                {"en_word": "take", "pl_translation": "brać"},
+                [],
+                [],
+                "update",
+                123,
+                "take",
+                None,
+                None,
+            )
+        self.assertEqual(self.anki.notes[123]["fields"], original_fields)
+        self.assertEqual(self.anki.decks[123], "Old deck")
+        self.assertEqual(self.words.read_bytes(), self.original)
+
+    def test_update_retry_reapplies_destination_and_fields_before_cleanup(self):
         self.anki.add_note("Old deck", "Basic", {"en_word": "take", "pl_translation": "old"}, [])
         real_update = self.anki.update_note_fields
+        first_write = True
 
         def update_and_move(note_id, fields):
+            nonlocal first_write
             real_update(note_id, fields)
-            self.anki.decks[note_id] = "Unexpected deck"
+            if first_write:
+                self.anki.decks[note_id] = "Unexpected deck"
+                first_write = False
 
         with patch.object(self.anki, "update_note_fields", side_effect=update_and_move) as update:
-            with self.assertRaisesRegex(ServiceError, "deck"):
+            with self.assertRaisesRegex(ServiceError, "card/deck"):
                 self.commit("update", 123)
             self.assertEqual(self.words.read_bytes(), self.original)
             self.service.completions = WordCompletion(self.store.db_path, self.words)
-            with self.assertRaisesRegex(ServiceError, "deck"):
-                self.commit("update", 123)
-            self.assertEqual(self.words.read_bytes(), self.original)
-            self.anki.decks[123] = "Old deck"
             result = self.commit("update", 123)
-            update.assert_called_once()
+            self.assertEqual(update.call_count, 1)
         self.assertTrue(result["resumed"])
         self.assertTrue(result["verified"])
-        self.assertEqual(self.anki.decks[123], "Old deck")
+        self.assertEqual(self.anki.decks[123], "English")
 
     def test_update_requires_readable_original_card_decks(self):
         self.anki.add_note("Old deck", "Basic", {"en_word": "take", "pl_translation": "old"}, [])
         with patch.object(self.anki, "get_note_cards", return_value=[]):
-            with self.assertRaisesRegex(ServiceError, "deck"):
+            with self.assertRaisesRegex(ServiceError, "cards"):
                 self.commit("update", 123)
         self.assertEqual(self.anki.notes[123]["fields"]["pl_translation"]["value"], "old")
         self.assertEqual(self.words.read_bytes(), self.original)
 
-    def test_review_update_preserves_original_deck(self):
+    def test_review_update_moves_all_cards_to_routed_destination(self):
         self.anki.add_note("Old deck", "Basic", {"en_word": "take", "pl_translation": "old"}, [])
         result = self.service.review_item_commit(
             note_id=123,
@@ -367,7 +404,7 @@ class TestWordCompletion(TestCase):
             field_mapping=self.target["fieldMapping"],
         )
         self.assertTrue(result["verified"])
-        self.assertEqual(self.anki.decks[123], "Old deck")
+        self.assertEqual(self.anki.decks[123], "English")
         self.assertEqual(self.words.read_bytes(), self.original)
 
     def test_discard_consumes_one_entry_without_calling_anki(self):

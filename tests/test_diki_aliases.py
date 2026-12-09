@@ -170,7 +170,7 @@ class TestAliasWorkflow(TestCase):
             self.anki.notes[123]["fields"]["pl_translation"]["value"], "środek znieczulający"
         )
         self.assertEqual(self.anki.notes[123]["fields"]["audio_en"]["value"], "[sound:old.mp3]")
-        self.assertEqual(self.anki.get_note_cards(123)[1]["deckName"], "English::Reverse")
+        self.assertEqual(self.anki.get_note_cards(123)[1]["deckName"], "English")
         self.assertEqual(self.words.read_text(), "anesthetic\nanaesthetic\n")
         self.service.notes.load_db()
         self.assertTrue(self.service.notes.is_in_db("anaesthetic"))

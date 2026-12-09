@@ -97,9 +97,10 @@ authoring workflow.
   changes cannot redirect a retry or authorize a second note. Different content or
   a switch between ordinary/custom actions is rejected while an earlier submission
   is unresolved. A pre-submission preparation failure can be corrected safely.
-- Read-back verifies the destination by deck identity for new saves, including
-  recovery after a rename. Existing-note updates still snapshot and verify each
-  card's original deck; global routing is not consulted for those updates.
+- Read-back verifies the destination by deck identity for new saves and
+  existing-note updates, including recovery after a rename. Existing-note updates
+  validate all card IDs, move all cards belonging to the note together, and verify
+  the resolved/overridden target deck.
 - Accepted-save queue-removal retries remain local-only, including when Anki is
   unavailable. Routing is not a prerequisite for completing such a removal.
 

@@ -1,4 +1,3 @@
-import copy
 import importlib
 import json
 import tempfile
@@ -228,7 +227,7 @@ class RoutingTests(TestCase):
         )
         self.assertEqual(self.anki.decks[123], "English::Other")
 
-    def test_update_preserves_split_decks_even_when_global_destination_is_missing(self):
+    def test_update_override_routes_split_cards_when_global_destination_is_missing(self):
         session = self.draft()
         self.anki.add_note(
             "English::Old", NORMAL_MODEL, {"en_word": "take", "pl_translation": "old"}
@@ -237,13 +236,20 @@ class RoutingTests(TestCase):
             {"cardId": 1, "deckName": "English::Old"},
             {"cardId": 2, "deckName": "English::Reverse"},
         ]
-        before = copy.deepcopy(self.anki.cards)
         self.service.sessions.replace_current_draft(
-            session["id"], {**session["draft"], "existingNoteId": 123}
+            session["id"],
+            {
+                **session["draft"],
+                "existingNoteId": 123,
+                "targetOverride": {"deckName": "English::Other"},
+            },
         )
         del self.anki.deck_ids["English::8#"]
         self.service.commit_current(session["id"], "update", [], None)
-        self.assertEqual(self.anki.cards, before)
+        self.assertEqual(
+            [card["deckName"] for card in self.anki.cards[123]],
+            ["English::Other", "English::Other"],
+        )
         self.assertEqual(self.anki.notes[123]["fields"]["pl_translation"]["value"], "brać")
 
     def test_interrupted_creation_reuses_original_destination_after_rules_change(self):

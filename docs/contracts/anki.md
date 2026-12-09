@@ -1,6 +1,6 @@
 # Anki integration and existing collection structure
 
-Last updated: 2026-11-29.
+Last updated: 2026-12-03.
 
 Status: live inventory with owner-confirmed deck history, default note type, image
 candidate semantics, and missing-entry definition. Other behavior is still being clarified.
@@ -71,9 +71,11 @@ in Anki and explicitly selected, not guessed or created automatically.
 
 Custom-card creation initially selects `Basic dikiMiss [+image]` and its route,
 with the current word prefilled. Its manual deck/type controls remain one-card
-overrides. Existing-note updates preserve their actual per-card decks and do not
-apply creation routing. Previously saved queue deck names no longer route new notes;
-drafts and completed save history are retained.
+overrides. Existing-note updates now use the effective type's source/global route
+or a one-card deck override and move all the note's cards together. A differing
+selected type is refused when it would require an unsupported history-preserving
+conversion. Previously saved queue deck names no longer route new notes; drafts
+and completed save history are retained.
 
 Settings bind destinations to deck IDs within an Anki profile. Renames remain
 valid; deleted destinations require correction and never bind a same-name replacement
@@ -198,15 +200,19 @@ candidate tag still does not authorize conversion or imply all words were evalua
 ## Existing-note refresh and follow-up tags
 
 Normal word processing can display an existing note, compare fields, or update it
-in place. **Discard from queue** removes the pending entry without
+in place. Its one-card destination override also works for an existing note: routing
+uses the chosen note type's source/global destination unless a deck override is set,
+and all cards belonging to the note move together to that deck. **Discard from queue** removes the pending entry without
 changing the existing note. The prominent **Discard card from queue** button has
 exactly the same behavior; suspension and its backend operation were removed.
 Finding an existing note does not imply that multiple Anki notes exist, so the UI
 uses existing-note wording. The redundant keep-existing action and duplicate-note
 deletion were retired in Q-001 at the owner's request; overwrite uses in-place
 update rather than deleting/recreating learned cards. Updates
-retain the note ID, lock the English field, and block changing its note type in
-that path. These are current capabilities, not yet a complete owner-confirmed
+retain the note ID and lock the English field. If the selected note type differs
+from the existing type, the update is refused: the supported AnkiConnect API has no
+history-preserving note-type conversion action, and the app must not delete/recreate
+the note. These are current capabilities, not yet a complete owner-confirmed
 duplicate/update policy.
 
 Since 2026-11-22, existing-note matching searches the selected Diki entry's genuine
@@ -232,22 +238,27 @@ broader cleanup is a possible future feature, dependent on defining the target
 data contracts first; its eventual completion might reduce the need for this
 per-word refresh. Neither bulk cleanup nor removal of refresh is decided now.
 
-### Deck preservation on refresh
+### Destination and card history on refresh
 
-Owner-confirmed rule: **keep an updated note's cards in their existing decks**.
-The earlier behavior of moving them to the selected batch deck was a mistake.
-The owner explicitly accepts historical moves as they are and requested changing
-future processing only.
+Owner-confirmed rule: **route every card belonging to an updated note to the
+resolved destination deck**, including siblings currently in different decks. The
+destination comes from the effective note type's source/global rule unless the owner
+sets a one-card deck override. This applies to future updates; it does not restore
+historical moves.
 
-The backend now records each existing card's validated ID/deck mapping before the
-field update, performs no deck move, and verifies that same mapping on read-back
-and retry. This also preserves sibling cards deliberately placed in different
-decks. New-note creation still uses and verifies the selected destination deck.
-The shared update path applies this rule in both add-word and review workflows.
+The update remains against the same note ID; the app validates every card ID, moves
+all of them with AnkiConnect `changeDeck`, updates fields/tags, then verifies fields,
+tags, note ID, and the destination by deck identity on read-back and retry. This
+preserves card scheduling/history while allowing deck placement to change. A
+different note type is refused before note/card changes because AnkiConnect does not
+provide a supported in-place conversion operation that this app can verify as
+history-preserving. Updates through add-word and review use the same preservation
+rules.
 
-This change does not establish a complete policy for every other mutable field,
-tag, or scheduling property. The update remains in place against the existing
-note ID; no live scheduling audit was performed for this correction.
+This does not establish a complete policy for every other mutable field or tag.
+Scheduling/history is preserved by updating fields and moving the existing card IDs,
+not by deleting/recreating cards. No live collection operation was performed to
+verify Anki's scheduling behavior.
 
 ## Source queue completion
 

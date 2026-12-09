@@ -60,6 +60,9 @@ class AnkiConnect:
         """
         return self.invoke("updateNoteFields", note={"id": note_id, "fields": fields})
 
+    def change_deck(self, card_ids, deck_name: str):
+        return self.invoke("changeDeck", cards=card_ids, deck=deck_name)
+
     def add_tag_to_note(self, note_id, tag):
         return self.invoke("addTags", notes=[note_id], tags=tag)
 

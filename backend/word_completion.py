@@ -234,6 +234,19 @@ class WordCompletion:
         return decks
 
     @staticmethod
+    def card_ids(cards):
+        """Capture every validated card identity belonging to an existing note."""
+        if not isinstance(cards, list) or not cards:
+            raise VerificationError("Could not read existing cards; word retained")
+        ids = []
+        for card in cards:
+            card_id = card.get("cardId") if isinstance(card, dict) else None
+            if type(card_id) is not int or card_id <= 0 or card_id in ids:
+                raise VerificationError("Could not identify existing cards; word retained")
+            ids.append(card_id)
+        return sorted(ids)
+
+    @staticmethod
     def compare(anki, note_id, expected):
         note = anki.get_note(note_id)
         if anki.last_error:
@@ -311,11 +324,14 @@ class WordCompletion:
                 )
             if not cards:
                 differences.append("deck")
-            elif "cardDecks" in expected:
-                if WordCompletion.card_decks(cards) != expected["cardDecks"]:
-                    differences.append("card decks")
-            elif any(card.get("deckName") != expected_deck for card in cards):
-                differences.append("deck")
+            else:
+                if "cardIds" in expected and WordCompletion.card_ids(cards) != expected["cardIds"]:
+                    differences.append("card identities")
+                if "cardDecks" in expected:
+                    if WordCompletion.card_decks(cards) != expected["cardDecks"]:
+                        differences.append("card decks")
+                elif expected_deck and any(card.get("deckName") != expected_deck for card in cards):
+                    differences.append("deck")
         if differences:
             raise VerificationError(
                 f"Note {note_id} was read back from Anki, but its card/deck assignments "

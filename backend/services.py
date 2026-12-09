@@ -496,12 +496,18 @@ class FactoryService(ImageWorkflow):
             return json.loads(pending["intent_json"]).get("target")
         return None
 
-    def _update_target(self, session, draft):
-        return {
-            **self._card_target(session, draft),
-            "deckName": "",
-            "routingOrigin": "existing decks retained",
-        }
+    def _update_target(self, session, draft, token=None):
+        pending = self._pending_target(session, "update")
+        if pending:
+            return pending
+        target = self._card_target(session, draft)
+        target.update(
+            self.resolve_routing(
+                session.get("source"), target["modelName"], draft.get("targetOverride")
+            )
+        )
+        DeckRouting.check_token(target, token)
+        return target
 
     def _field_payload(
         self,
@@ -768,6 +774,8 @@ class FactoryService(ImageWorkflow):
                     self.completions.recover(self.anki, save)
                     saved = self.completions.get(save["id"])
                     expected = json.loads(saved["expected_json"])
+                    if action == "update":
+                        self._apply_existing_update(saved["note_id"], expected, target)
                     result = {
                         "saveId": save["id"],
                         "action": "created" if action == "create" else "updated",
@@ -931,12 +939,14 @@ class FactoryService(ImageWorkflow):
             existing = details["note"]
             if self.anki.last_error:
                 raise VerificationError(self.anki.last_error)
-            # Refresh content in place; the queue target only controls new notes.
-            card_decks = self.completions.card_decks(details["cards"])
+            # Refresh the existing note and route all of its cards in place.
             if existing.get("modelName") != target["modelName"]:
                 raise ServiceError(
-                    "Select the existing note type before updating this learned card", 409
+                    "AnkiConnect cannot safely convert this existing note's type while preserving "
+                    "its learning history. No note or card changes were made.",
+                    409,
                 )
+            card_ids = self.completions.card_ids(details["cards"])
             if not audio_downloaded and audio_field:
                 previous_audio = existing.get("fields", {}).get(audio_field, {}).get("value", "")
                 if previous_audio:
@@ -970,30 +980,26 @@ class FactoryService(ImageWorkflow):
                     "The existing note contains a different English word; word retained", 409
                 )
             expected = {
-                "cardDecks": card_decks,
+                "deckName": target["deckName"],
                 "modelName": target["modelName"],
+                "cardIds": card_ids,
                 "englishField": english_field,
                 "fields": expected_fields,
                 "tags": tags,
                 "removeTags": sorted(set(remove_tags) - set(tags)),
                 "sourceEntry": source_entry,
             }
+            if "deckId" in target:
+                expected["deckId"] = target["deckId"]
             if verb_media:
                 expected["verbMedia"] = verb_media
+            try:
+                DeckRouting.validate_target(self.anki, target)
+            except RoutingError as error:
+                raise ServiceError(str(error), 409) from error
             self.completions.submitted(save_id, existing_note_id, expected)
             self._validate_source_entry(source_entry)
-            self.anki.update_note_fields(existing_note_id, update_fields)
-            if self.anki.last_error:
-                raise ServiceError(self.anki.last_error, 503)
-            existing_tags = set(existing.get("tags", []))
-            for tag in sorted(set(tags) - existing_tags):
-                self.anki.add_tag_to_note(existing_note_id, tag)
-                if self.anki.last_error:
-                    raise ServiceError(self.anki.last_error, 503)
-            for tag in sorted(set(remove_tags) & existing_tags):
-                self.anki.remove_tag_from_note(existing_note_id, tag)
-                if self.anki.last_error:
-                    raise ServiceError(self.anki.last_error, 503)
+            self._apply_existing_update(existing_note_id, expected, target)
             result = {
                 "action": "updated",
                 "noteId": existing_note_id,
@@ -1018,6 +1024,48 @@ class FactoryService(ImageWorkflow):
             result["audioError"] = self.diki.last_error or "Diki audio could not be downloaded"
         result.update(self._sync_after_mutation())
         return result
+
+    def _apply_existing_update(self, note_id, expected, target):
+        details = self._note_details(note_id)
+        existing = details["note"]
+        if existing.get("modelName") != expected["modelName"]:
+            raise ServiceError(
+                "AnkiConnect cannot safely convert this existing note's type while preserving "
+                "its learning history. No note or card changes were made.",
+                409,
+            )
+        card_ids = self.completions.card_ids(details["cards"])
+        if card_ids != expected["cardIds"]:
+            raise VerificationError(
+                "The existing note's cards changed during the update; word retained"
+            )
+        try:
+            DeckRouting.validate_target(self.anki, target)
+        except RoutingError as error:
+            raise ServiceError(str(error), 409) from error
+        if any(card.get("deckName") != expected["deckName"] for card in details["cards"]):
+            self.anki.change_deck(card_ids, expected["deckName"])
+            if self.anki.last_error:
+                raise ServiceError(self.anki.last_error, 503)
+        update_fields = {
+            name: value
+            for name, value in expected["fields"].items()
+            if name != expected["englishField"]
+            and existing.get("fields", {}).get(name, {}).get("value") != value
+        }
+        if update_fields:
+            self.anki.update_note_fields(note_id, update_fields)
+            if self.anki.last_error:
+                raise ServiceError(self.anki.last_error, 503)
+        current_tags = set(existing.get("tags", []))
+        for tag in sorted(set(expected["tags"]) - current_tags):
+            self.anki.add_tag_to_note(note_id, tag)
+            if self.anki.last_error:
+                raise ServiceError(self.anki.last_error, 503)
+        for tag in sorted(set(expected["removeTags"]) & current_tags):
+            self.anki.remove_tag_from_note(note_id, tag)
+            if self.anki.last_error:
+                raise ServiceError(self.anki.last_error, 503)
 
     def _complete_source(self, session, result):
         try:
@@ -1092,7 +1140,7 @@ class FactoryService(ImageWorkflow):
             raise ServiceError("Image selection is available when creating a new note", 409)
 
         target = (
-            self._update_target(session, draft)
+            self._update_target(session, draft, routing_token)
             if action == "update"
             else self._creation_target(session, draft, routing_token)
         )
@@ -1489,6 +1537,7 @@ class FactoryService(ImageWorkflow):
         deck_name: str | None,
         model_name: str | None,
         field_mapping: dict[str, Any],
+        routing_token: str | None = None,
     ):
         pseudo_session = {
             "deckName": deck_name,
@@ -1497,7 +1546,7 @@ class FactoryService(ImageWorkflow):
             "current": {},
         }
         target = (
-            self._update_target(pseudo_session, draft)
+            self._update_target(pseudo_session, draft, routing_token)
             if action == "update"
             else self._creation_target(pseudo_session, draft)
         )

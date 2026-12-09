@@ -1035,7 +1035,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
     setAutomaticRoute(null)
     setRoutingError(null)
     setPreview(null)
-    if (!session || !config.modelName || draft?.existingNoteId || session.mode === 'review') return
+    if (!session || !config.modelName || session.mode === 'review') return
     void api.post<ResolvedRouting>('/backend/routing/resolve', {
       source: session.source, modelName: effectiveConfig().modelName, override: draft?.targetOverride,
     }).then((route) => { if (active) setAutomaticRoute(route) })
@@ -1125,7 +1125,6 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
       ...current,
       targetOverride: {
         ...current.targetOverride,
-        deckName: current.targetOverride?.deckName || config.deckName,
         modelName,
         fieldMapping: defaultFieldMapping(loadedSchema.fields, previousMapping),
       },
@@ -1139,8 +1138,6 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
       ...draft,
       targetOverride: {
         ...draft.targetOverride,
-        deckName: draft.targetOverride?.deckName || config.deckName,
-        modelName: draft.targetOverride?.modelName || config.modelName,
         fieldMapping: { ...previous, ...update },
       },
     })
@@ -1191,7 +1188,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
     }
     const isDuplicate = Boolean(existing || draft.existingNoteId)
     if (isDuplicate && existing && existing.modelName !== effectiveConfig().modelName) {
-      setError(`This existing note uses ${existing.modelName}. Select that note type before updating it.`)
+      setError("AnkiConnect cannot safely convert this existing note's type while preserving its learning history. No note or card changes were made.")
       return
     }
     transitionInFlight.current = true
@@ -1213,6 +1210,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
           deckName: target.deckName,
           modelName: target.modelName,
           fieldMapping: target.fieldMapping,
+          routingToken: preview?.target.routingToken,
         })
         if (result.cleanupPending) {
           nextSession = session
@@ -1228,7 +1226,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         const sessionResult = await api.post<SourceSaveResult>(
           `/backend/sessions/${sessionId}/current/commit`,
           { action: isDuplicate ? 'update' : 'create', removeTags, flag, entryId: draft.entryId,
-            routingToken: isDuplicate ? undefined : (preview?.target.routingToken ?? automaticRoute?.routingToken) },
+            routingToken: preview?.target.routingToken ?? automaticRoute?.routingToken },
         )
         result = sessionResult
         nextSession = sessionResult.session
@@ -1382,7 +1380,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
       </header>
 
       <Notice message={error ? { tone: 'error', text: error } : null} />
-      {!pendingRemoval && !isDuplicate && routingError ? <div className="inline-error" role="alert">{routingError}</div> : null}
+      {!pendingRemoval && routingError ? <div className="inline-error" role="alert">{routingError}</div> : null}
 
       {completed ? (
           <section className="completion-card"><p className="eyebrow">{isReview ? 'REVIEW COMPLETE' : 'SOURCE EMPTY'}</p><h1>Everything here is accounted for.</h1><p>{isReview ? 'Return home to choose another review.' : 'This source has no pending words. Reload after adding vocabulary, or choose another source.'}</p>{notice ? <p className="completion-card__notice">{notice}</p> : null}<button className="button button--primary" type="button" onClick={() => void exitWorkspace()}>Return home</button></section>
@@ -1398,7 +1396,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         <>
           <section className="word-banner">
             <div><p className="eyebrow">CURRENT {session.mode === 'review' ? 'CARD' : 'WORD'}</p><h1>{currentWord}</h1>{draft?.sourceWord && draft.sourceWord !== draft.word ? <p>Imported as: {draft.sourceWord}</p> : null}</div>
-            <div className="word-banner__meta"><span>{session.completedCount} completed</span><span>Position {(session.current?.position ?? session.completedCount) + 1}</span><span className="word-banner__target">{isDuplicate ? 'Existing decks retained' : `Deck: ${preview?.target.deckName || automaticRoute?.deckName || 'resolving…'}`}</span><span className="word-banner__target">Note type: {cardTarget.modelName}</span>{isDuplicate ? <b>Existing note found</b> : <b>{preview?.target.routingOrigin || automaticRoute?.routingOrigin || 'New note'}</b>}</div>
+            <div className="word-banner__meta"><span>{session.completedCount} completed</span><span>Position {(session.current?.position ?? session.completedCount) + 1}</span><span className="word-banner__target">Deck: {preview?.target.deckName || automaticRoute?.deckName || 'resolving…'}</span><span className="word-banner__target">Note type: {cardTarget.modelName}</span>{isDuplicate ? <b>Existing note found</b> : <b>{preview?.target.routingOrigin || automaticRoute?.routingOrigin || 'New note'}</b>}</div>
           </section>
 
           {existingEnglish && existingEnglish !== currentWord ? <p className="muted">Existing English: <strong>{existingEnglish}</strong> — kept when updating this note.</p> : null}
@@ -1440,6 +1438,8 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
             <aside className="preview-column">
               <section className="panel preview-panel">
                 <div className="panel__heading"><div><p className="eyebrow">SERVER PREVIEW</p><h2>Card payload</h2></div><button className="button button--secondary" type="button" disabled={previewing || !draft || !cardReady} onClick={() => void requestPreview()}>{previewing ? 'Building...' : 'Refresh preview'}</button></div>
+                {isDuplicate ? <div className="override-actions"><button className="button button--secondary" type="button" disabled={!draft || busy} onClick={() => overrideOpen ? setOverrideOpen(false) : void openOverride()}>{overrideOpen ? 'Hide override' : draft?.targetOverride ? 'Edit override' : 'Override destination'}</button>{draft?.targetOverride ? <button className="text-button" type="button" onClick={clearOverride}>Use automatic routing</button> : null}</div> : null}
+                {isDuplicate && overrideOpen ? <div className="override-form"><p className="muted">A note’s cards move together to the selected destination. A different note type cannot be applied unless Anki can preserve the note’s learning history.</p>{existing && existing.modelName !== cardTarget.modelName ? <div className="inline-error">The selected type differs from this note. AnkiConnect cannot safely convert it while preserving learning history, so saving will be refused without changing the note or its cards.</div> : null}<label className="field-label">Deck for this note</label><select className="select-input" value={draft?.targetOverride?.deckName ?? ''} onChange={(event) => void chooseOverrideDeck(event.target.value)}><option value="">Use default destination</option>{decks.map((deck) => <option key={deck} value={deck}>{deck}</option>)}</select><label className="field-label">Note type</label><select className="select-input" value={draft?.targetOverride?.modelName ?? ''} onChange={(event) => void chooseOverrideModel(event.target.value)}><option value="">Use queue note type</option>{[...overrideModels, ...models.filter((model) => !overrideModels.includes(model))].map((model) => <option key={model} value={model}>{model}{overrideModels.includes(model) ? ' (in deck)' : ''}</option>)}</select>{overrideSchema ? <div className="override-mapping"><label className="mapping-row">English word<select value={draft?.targetOverride?.fieldMapping?.englishField ?? ''} onChange={(event) => changeOverrideMapping({ englishField: event.target.value })}><option value="">Select field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label><label className="mapping-row">Polish translation<select value={draft?.targetOverride?.fieldMapping?.translationField ?? ''} onChange={(event) => changeOverrideMapping({ translationField: event.target.value })}><option value="">Select field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label>{overrideSchema.fields.includes('audio_en') ? <label className="mapping-row">Audio<select value={draft?.targetOverride?.fieldMapping?.audioField ?? ''} onChange={(event) => changeOverrideMapping({ audioField: event.target.value })}><option value="">No audio field</option>{overrideSchema.fields.map((field) => <option key={field} value={field}>{field}</option>)}</select></label> : null}</div> : null}<button className="button button--secondary" type="button" onClick={() => void requestPreview()} disabled={!effectiveConfigurationReady()}>Refresh preview</button></div> : null}
                 {!isDuplicate && session.mode === 'add' ? <div className="override-actions">
                   {!preview ? <button className="button button--secondary" type="button" disabled={!draft || busy} onClick={() => void openOverride()}>Override destination</button> : null}
                   {draft?.targetOverride ? <button className="text-button" type="button" onClick={clearOverride}>Use automatic routing</button> : null}

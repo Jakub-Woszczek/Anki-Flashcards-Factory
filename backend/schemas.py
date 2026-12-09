@@ -100,6 +100,7 @@ class ReviewItemCommitRequest(BaseModel):
     deckName: str | None = None
     modelName: str | None = None
     fieldMapping: dict[str, Any] = Field(default_factory=dict)
+    routingToken: str | None = None
 
 
 class DeckContextRequest(BaseModel):
