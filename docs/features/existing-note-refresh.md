@@ -1,9 +1,10 @@
 # Refresh existing notes through Diki selection
 
-Last updated: 2026-11-22.
+Last updated: 2026-12-03.
 
-Specification status: gradual-cleanup purpose and original-deck preservation
-confirmed; exact compatibility and other preservation rules are still being refined.
+Specification status: gradual-cleanup purpose, resolved-destination movement, and
+preservation of the existing note/card learning history are owner-confirmed; exact
+compatibility and other field/tag behavior are still being refined.
 
 Implementation status: existing-note comparison and in-place update are present.
 Full Diki compatibility is a goal, not a verified guarantee of the current path.
@@ -36,10 +37,13 @@ See [the contract-first cleanup discussion](../roadmap.md#future-discussion-cont
   capability; it is not limited to a separate repair session.
 - Selection is the owner's judgment. No automatic overwrite of every existing
   note or bulk conversion policy was requested.
-- Refreshing an existing note preserves its cards' current decks. The selected
-  queue target controls new-note placement, not relocation of refreshed notes.
-- Notes moved by the earlier behavior may remain where they are. The owner asked
-  for a prospective correction, not a historical deck-restoration operation.
+- The one-card destination override also applies to an existing note. Otherwise,
+  its effective note type's source/global destination is used.
+- Every card belonging to the existing note moves together to the selected
+  destination, including siblings currently in different decks.
+- Updating stays on the same note ID to preserve learning history. A note-type
+  mismatch is reported and refused because AnkiConnect has no supported,
+  history-preserving conversion action; deletion/recreation is not used.
 
 See the [Diki compatibility contract](../contracts/diki.md) for the English/Polish
 distinction and the tentative selection-only direction. The owner is considering
@@ -48,19 +52,25 @@ removing edits/custom additions but has not made that decision; the UI stays as 
 ## Current behavior and evidence
 
 - `frontend/src/App.tsx` displays an existing note and compares current/proposed
-  fields. **Update and continue** updates it in place; **Discard from queue**
+  fields. The comparison and server payload preview include the union of all
+  current note fields and target-type fields; fields not being changed appear with
+  their current value as the proposed retained value. Existing local Anki image
+  references are served through a read-only media preview endpoint so they render
+  in the browser without rewriting stored field markup. **Update and continue** updates it in place; **Discard from queue**
   consumes an already-covered pending entry while leaving Anki unchanged.
   Duplicate-note deletion/recreation was retired in Q-001.
 - Diki headword resolution now precedes Anki matching, with exact-case preference
   and case-distinct candidate validation. See [ADR 0005](../decisions/0005-diki-headwords-and-case.md).
   This does not remove the existing English-field lock or rewrite historical casing.
 - `backend/services.py` constructs translation HTML from selected draft values
-  and writes updates against the existing note ID. The normal update path locks
-  the English field and rejects note-type changes.
+  and writes updates against the existing note ID. The English field stays locked.
+  A mismatched selected note type is refused with an explanation before changing
+  note fields or cards.
 - Existing audio is preserved on an update if refreshed audio is unavailable.
-- Updates preserve each card's pre-update deck, including siblings in different
-  decks. The original card/deck mapping is recorded in the save journal and checked
-  during read-back and recovery instead of verifying the queue's target deck.
+- Updates validate all card IDs, move every card to the resolved/overridden target
+  deck with AnkiConnect `changeDeck`, and verify destination by deck identity on
+  read-back and recovery. The journal allows an interrupted move/field update to be
+  safely reapplied.
 - The verified-save path reads resulting fields back before consuming the exact
   original source entry. Tag/flag review has no pending source to consume.
 

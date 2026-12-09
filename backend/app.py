@@ -169,6 +169,16 @@ def image_asset(name: str):
     return FileResponse(path, media_type="image/png" if path.suffix == ".png" else "image/jpeg")
 
 
+@app.get("/backend/anki/media")
+def anki_media(filename: str):
+    content, media_type = service.anki_media(filename)
+    return Response(
+        content,
+        media_type=media_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 @app.get("/backend/remote-node/health")
 def remote_node_health():
     return check_remote_node()

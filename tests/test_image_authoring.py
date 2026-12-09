@@ -346,6 +346,24 @@ class ImageAuthoringTests(unittest.TestCase):
             )
         self.assertEqual(IMAGE_MAPPING["imageField"], "image")
 
+    def test_existing_anki_image_media_is_served_to_preview(self):
+        service, _, _ = self.service()
+        original = picture()
+        service.anki.media["retained.jpg"] = original
+        module = importlib.import_module("backend.app")
+        with patch.object(module, "service", service):
+            client = TestClient(module.app)
+            response = client.get("/backend/anki/media", params={"filename": "retained.jpg"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["content-type"], "image/jpeg")
+            self.assertEqual(response.content, original)
+            self.assertEqual(
+                client.get(
+                    "/backend/anki/media", params={"filename": "../../evil.html"}
+                ).status_code,
+                400,
+            )
+
     def test_http_routes_bind_selection_to_entry_and_serve_verified_local_pixels(self):
         service, session, _ = self.service()
         identifier = self.candidate(service.images)

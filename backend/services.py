@@ -1,3 +1,5 @@
+import base64
+import binascii
 import hashlib
 import html
 import json
@@ -8,6 +10,7 @@ import time
 from collections import Counter
 from functools import wraps
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, urlsplit
 
 from backend.image_workflow import ImageWorkflow
 from backend.note_index import NotesDatabase
@@ -607,9 +610,9 @@ class FactoryService(ImageWorkflow):
             if draft.get("existingNoteId")
             else self._creation_target(session, draft)
         )
-        self._lock_preview_english(
-            fields, target, session["current"].get("noteId") or draft.get("existingNoteId")
-        )
+        existing_note_id = session["current"].get("noteId") or draft.get("existingNoteId")
+        if existing_note_id:
+            fields = self._merge_existing_preview_fields(fields, target, existing_note_id)
         return {
             "word": self._draft_word(draft, session["current"]),
             "translationHtml": translation_html,
@@ -626,18 +629,101 @@ class FactoryService(ImageWorkflow):
             else None,
         }
 
-    def _lock_preview_english(self, fields, target, note_id):
-        if note_id:
-            note = self.anki.get_note(note_id)
-            if not note:
-                raise ServiceError(
-                    self.anki.last_error or "The existing note could not be read", 503
-                )
-            english_field = target["fieldMapping"].get("englishField")
-            if english_field:
-                fields[english_field] = (
-                    note.get("fields", {}).get(english_field, {}).get("value", "")
-                )
+    def _merge_existing_preview_fields(self, proposed, target, note_id):
+        note = self.anki.get_note(note_id)
+        if not note:
+            raise ServiceError(self.anki.last_error or "The existing note could not be read", 503)
+        schema = self.anki.model_schema(target["modelName"])
+        if schema is None:
+            raise ServiceError(
+                self.anki.last_error or "The target note type could not be read", 503
+            )
+        current = {
+            name: value.get("value", "")
+            for name, value in note.get("fields", {}).items()
+            if isinstance(value, dict)
+        }
+        fields = {
+            name: self._preview_existing_field(name, current.get(name, ""), target)
+            for name in schema["fields"]
+        }
+        fields.update(
+            {
+                name: self._preview_existing_field(name, value, target)
+                for name, value in current.items()
+                if name not in fields
+            }
+        )
+        fields.update(
+            {
+                name: self._preview_existing_field(name, value, target)
+                for name, value in proposed.items()
+            }
+        )
+        english_field = target["fieldMapping"].get("englishField")
+        if english_field:
+            fields[english_field] = self._preview_existing_field(
+                english_field, current.get(english_field, ""), target
+            )
+        return fields
+
+    @staticmethod
+    def _preview_existing_field(name, value, target):
+        if name != target["fieldMapping"].get("imageField") and name != "image":
+            return value
+
+        def proxy_local_image(match):
+            source = html.unescape(match.group("src"))
+            parsed = urlsplit(source)
+            if parsed.scheme or parsed.netloc or "/" in source or "\\" in source:
+                return match.group(0)
+            url = f"/backend/anki/media?filename={quote(source, safe='')}"
+            quote_char = match.group("quote") or '"'
+            return f"{match.group('prefix')}{quote_char}{html.escape(url, quote=True)}{quote_char}"
+
+        image_source = re.compile(
+            r"(?P<prefix><img\b[^>]*?\bsrc\s*=\s*)(?P<quote>['\"]?)(?P<src>[^'\"\s>]+)(?P=quote)",
+            re.IGNORECASE,
+        )
+        return image_source.sub(proxy_local_image, value)
+
+    def anki_media(self, filename):
+        allowed_types = {
+            ".gif": (b"GIF", "image/gif"),
+            ".jpeg": (b"\xff\xd8\xff", "image/jpeg"),
+            ".jpg": (b"\xff\xd8\xff", "image/jpeg"),
+            ".png": (b"\x89PNG\r\n\x1a\n", "image/png"),
+            ".webp": (b"RIFF", "image/webp"),
+        }
+        if (
+            not isinstance(filename, str)
+            or not filename
+            or len(filename) > 255
+            or "/" in filename
+            or "\\" in filename
+            or any(ord(char) < 32 for char in filename)
+        ):
+            raise ServiceError("Invalid Anki media filename", 400)
+        extension = f".{filename.rpartition('.')[2].lower()}"
+        if extension not in allowed_types:
+            raise ServiceError("Invalid Anki media filename", 400)
+        encoded = self.anki.invoke("retrieveMediaFile", filename=filename)
+        if self.anki.last_error:
+            raise ServiceError(self.anki.last_error, 503)
+        if not isinstance(encoded, str) or not encoded:
+            raise ServiceError("Anki media file was not found", 404)
+        if len(encoded) > 20 * 1024 * 1024 * 4 // 3 + 8:
+            raise ServiceError("Anki media file exceeds the preview limit", 413)
+        try:
+            content = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error) as error:
+            raise ServiceError("Anki returned invalid media data", 502) from error
+        signature, media_type = allowed_types[extension]
+        if not content or not content.startswith(signature):
+            raise ServiceError("Anki media is not a supported image", 415)
+        if extension == ".webp" and content[8:12] != b"WEBP":
+            raise ServiceError("Anki media is not a supported image", 415)
+        return content, media_type
 
     def _note_details(self, note_id: int):
         note = self.anki.get_note(note_id)
@@ -664,7 +750,12 @@ class FactoryService(ImageWorkflow):
 
         details = self._note_details(note_id)
         note = details["note"]
-        fields = {name: value["value"] for name, value in note.get("fields", {}).items()}
+        fields = {
+            name: self._preview_existing_field(
+                name, value["value"], {"fieldMapping": {"imageField": "image"}}
+            )
+            for name, value in note.get("fields", {}).items()
+        }
         response = {
             "noteId": note_id,
             "modelName": note.get("modelName"),
@@ -674,12 +765,9 @@ class FactoryService(ImageWorkflow):
         }
         if session["draft"] and session["fieldMapping"]:
             try:
+                target = self._card_target(session, session["draft"])
                 proposed, _, _ = self._field_payload(session, session["draft"])
-                english_field = self._card_target(session, session["draft"])["fieldMapping"].get(
-                    "englishField"
-                )
-                if english_field:
-                    proposed[english_field] = fields.get(english_field, "")
+                proposed = self._merge_existing_preview_fields(proposed, target, note_id)
                 response["proposedFields"] = proposed
                 response["fieldDiff"] = [
                     {
@@ -1458,7 +1546,12 @@ class FactoryService(ImageWorkflow):
     ):
         details = self._note_details(note_id)
         note = details["note"]
-        fields = {name: value["value"] for name, value in note.get("fields", {}).items()}
+        fields = {
+            name: self._preview_existing_field(
+                name, value["value"], {"fieldMapping": {"imageField": "image"}}
+            )
+            for name, value in note.get("fields", {}).items()
+        }
         response = {
             "noteId": note_id,
             "modelName": note.get("modelName"),
@@ -1474,12 +1567,9 @@ class FactoryService(ImageWorkflow):
                 "current": {},
             }
             try:
+                target = self._card_target(pseudo_session, draft)
                 proposed, _, _ = self._field_payload(pseudo_session, draft)
-                english_field = self._card_target(pseudo_session, draft)["fieldMapping"].get(
-                    "englishField"
-                )
-                if english_field:
-                    proposed[english_field] = fields.get(english_field, "")
+                proposed = self._merge_existing_preview_fields(proposed, target, note_id)
                 response["proposedFields"] = proposed
                 response["fieldDiff"] = [
                     {
@@ -1514,7 +1604,8 @@ class FactoryService(ImageWorkflow):
             else self._creation_target(pseudo_session, draft)
         )
         word = self._draft_word(draft, pseudo_session["current"])
-        self._lock_preview_english(fields, target, draft.get("existingNoteId"))
+        if draft.get("existingNoteId"):
+            fields = self._merge_existing_preview_fields(fields, target, draft["existingNoteId"])
         return {
             "word": word,
             "translationHtml": translation_html,

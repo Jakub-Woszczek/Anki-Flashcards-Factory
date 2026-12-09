@@ -18,7 +18,9 @@ and `image`. Its existing image + Polish → English + audio template is used.
 Since 2026-11-29, its destination follows the effective note type's source/global
 [routing rule](anki-target-routing.md); an explicit one-card deck override wins.
 Removing the image restores the ordinary effective type and its route. Existing-note
-conversion/enrichment is separately deferred.
+image selection/enrichment remains deferred. When refreshing an existing image-model
+note, its current `image` field is shown in the full current/proposed field comparison
+and retained unless a separately supported update changes that field.
 The `IMAGE` candidate tag is not a requirement or an automatic migration signal.
 
 ### Diki pictures first
