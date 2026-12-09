@@ -1,6 +1,6 @@
 # Project purpose and scope
 
-Last updated: 2026-11-22.
+Last updated: 2026-12-03.
 
 Status: foundation confirmed by the owner during the handbook walkthrough.
 Detailed feature and integration rules remain under discussion. See the
@@ -31,7 +31,11 @@ migrating old notes form a larger feature deferred for a later discussion. See
 
 ## Content identity and selection
 
-**Diki compatibility** covers both English identity and Polish selections:
+**Diki compatibility is relative to the current Diki HTML parser:** running the
+current parser over retained HTML for an in-scope Anki note should reproduce the
+corresponding content saved in the note. When parser behavior changes, historical
+notes may need reconciliation against the new output. The established content
+dimensions are:
 
 - `en_word` uses the relevant Diki English headword, rather than the original
   lookup form. For example, queued `causes` should produce `cause` in Anki.
@@ -39,16 +43,17 @@ migrating old notes form a larger feature deferred for a later discussion. See
   extracted from Diki HTML, so code can identify which alternatives were chosen.
   Original Diki sense-group identity is not required for that comparison.
 
-Normal Diki-backed vocabulary is intended to meet this goal; the existing
-collection may not yet be fully compatible. Refreshing manually authored older
-notes during word processing serves this goal even when visible translations
-remain the same. See [existing-note refresh](features/existing-note-refresh.md).
+Normal Diki-backed vocabulary is intended to meet this goal. Read-only audits now
+cover English headwords and Polish translations; the owner-directed one-time Polish
+reconciliation completed on 2026-12-08. The latest audit found no no-match Polish
+translations; 12 empty fields are queued for manual recreation. Compatibility for
+other note fields remains future work. Refreshing manually authored older notes
+during word processing also serves this goal. See [existing-note refresh](features/existing-note-refresh.md)
+and [Diki compatibility](features/diki-compatibility.md).
 
-Refresh is a gradual cleanup aid for historical translation artifacts. The owner
-also has a broader collection-cleanup idea, but needs structured target data
-contracts before deciding how to migrate existing content. This is an important
-reason for defining the handbook/contracts now. Future cleanup might reduce the
-need for per-word refresh; no retirement decision has been made.
+Refresh remains a gradual cleanup aid for historical translation artifacts. The
+broader whole-note goal still needs field-specific contracts and review rules for
+other parser-produced fields; no retirement decision has been made.
 
 The owner selects a diverse set of Polish translations they personally consider
 useful to know. There is intentionally no strict algorithm for representative

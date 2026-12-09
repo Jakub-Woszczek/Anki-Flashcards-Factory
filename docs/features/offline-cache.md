@@ -64,7 +64,7 @@ the owner's reuse goal does not require making all tests depend on their live
 personal cache or Anki collection.
 
 See [Diki compatibility](../contracts/diki.md) and the
-[contract-first cleanup discussion](../roadmap.md#future-discussion-contract-first-cleanup-of-older-notes).
+[historical-note reconciliation](../roadmap.md#historical-note-reconciliation-to-current-diki-parser-output).
 
 ## Current behavior and evidence
 

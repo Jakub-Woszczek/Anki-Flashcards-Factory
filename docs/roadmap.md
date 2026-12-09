@@ -1,6 +1,6 @@
 # Future work and deferred discussions
 
-Last updated: 2026-11-22.
+Last updated: 2026-12-03.
 
 This is a small record of future work explicitly mentioned by the owner during
 the handbook walkthrough. Entries are not an implementation authorization or an
@@ -28,21 +28,27 @@ This concerns per-word UI drafts, not the reusable Diki cache or durable save
 verification/recovery records. See
 [draft expectations](features/vocabulary-queues.md#unfinished-word-drafts).
 
-## Future discussion: contract-first cleanup of older notes
+## Historical-note reconciliation to current Diki parser output
 
-The owner has plans in mind to improve the manually authored portion of the
-collection, potentially hundreds or thousands of notes with translation artifacts.
-A possible future cleanup would examine English words and match existing Polish
-content with artifacts to appropriate Diki-extracted translation strings.
+Owner clarification on 2026-12-03: **Diki compatibility means that running the
+current Diki HTML parser over the retained HTML for an in-scope Anki note should
+reproduce the corresponding content actually stored in that note.** As parsing
+features change, historical notes may need to be reconciled to the new output.
+This applies beyond manually authored notes: any older note can become incompatible
+with an evolved parser.
 
-Prerequisite: define structured target data contracts so there is a clear format
-to migrate to. This is a motivation for the current handbook/contract work and
-the existing incremental [note contracts](../note-data-contracts.md).
+The read-only headword audit found 2,290/2,290 exact matches after four
+casing-only corrections. A subsequent one-time Polish translation reconciliation
+completed on 2026-12-08; its final audit found 2,278 complete Polish matches, no
+no-match notes, and 12 empty fields queued by the owner for manual recreation. See
+the [Diki compatibility feature](features/diki-compatibility.md) and its
+[completion record](archive/diki-translation-reconciliation-2026-12-08.md).
 
-Status: future feature discussion; no bulk cleanup, matching algorithm, migration,
-or automatic rewrite has been specified or authorized. The current per-word
-refresh feature is a gradual cleanup aid and might become less necessary after
-a successful broader cleanup. Its eventual removal is not decided.
+Status: the owner-directed Polish translation pass is complete and the read-only
+audits remain active. Full compatibility across all note fields is still future
+work; define target contracts and review rules for each remaining parser-produced
+field before a future rewrite. The current per-word refresh feature remains useful
+and its eventual removal is not decided.
 
 The deck-preservation bug found during this walkthrough was corrected in code/test
 commit `60cdb9f` for future updates. Historical deck moves are accepted as-is and

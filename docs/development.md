@@ -197,10 +197,33 @@ inputs on demand.
 An intentionally invoked live check may use a running Anki instance or an external
 service. Keep its purpose separate from routine offline verification.
 
-The existing field audit is such an explicit command: it reads the active Anki
-profile and currently checks only `en_word` syntax. Future compatibility checks
-may combine real note reads with retained cached Diki HTML. They do not become
-ordinary isolated unit tests merely because their dictionary data is local.
+The compatibility audits are explicit commands: they read the active Anki profile
+and compare in-scope notes with the current parser applied to retained Diki HTML.
+They do not become ordinary isolated unit tests merely because their dictionary data
+is local.
+
+The explicit headword compatibility audit is:
+
+```bash
+python -m tools.audit_diki_headwords
+```
+
+It reads the active Anki inventory and integrity-checked cached HTML using the
+current Diki parser. The cache database is opened read-only; the command does not
+fetch Diki pages or write to Anki. It reports exact `en_word`/resolved-headword
+matches and non-match categories. This is not a full note-content reconciliation;
+see [Diki compatibility](features/diki-compatibility.md).
+
+The Polish translation compatibility audit is also an explicit read-only check:
+
+```bash
+python -m tools.audit_polish_compatibility --sample-size 0
+```
+
+It compares `pl_translation` strings with translations extracted from retained HTML.
+Zero suppresses note examples while retaining full-corpus counts; a positive sample
+size also returns examples. Results are best-effort because a versioned field
+serialization contract remains open; see [Diki compatibility](features/diki-compatibility.md).
 
 See [stored-field contracts](../note-data-contracts.md) and
 [cache dataset goals](features/offline-cache.md). Dictionary checks use the

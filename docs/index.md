@@ -23,6 +23,8 @@ distinguish confirmed requirements, current behavior, open decisions, and gaps.
 - [Vocabulary queues](features/vocabulary-queues.md)
 - [Default Anki routing and source/one-card overrides](features/anki-target-routing.md)
 - [Existing-note refresh](features/existing-note-refresh.md)
+- [Diki compatibility and historical-note reconciliation](features/diki-compatibility.md)
+- [Completed Diki Polish reconciliation record](archive/diki-translation-reconciliation-2026-12-08.md)
 - [Marked-note review](features/marked-note-review.md)
 - [Offline cache and preparation](features/offline-cache.md)
 - [Remote Diki downloader](features/remote-downloads.md)

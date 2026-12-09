@@ -182,7 +182,7 @@ updated cards keep their existing decks; historical moves are left as-is.
 README, and todo changes. The owner clarified that refresh is a
 gradual cleanup aid; broader old-note cleanup requires target contracts first.
 See [existing-note refresh](features/existing-note-refresh.md) and
-[future cleanup](roadmap.md#future-discussion-contract-first-cleanup-of-older-notes).
+[future cleanup](roadmap.md#historical-note-reconciliation-to-current-diki-parser-output).
 Polish compatibility needs selected text values, not original Diki sense-group
 identity. A selection-only UI is a tentative direction; the owner needs time to
 think, so leave editing/custom additions intact and revisit later. See

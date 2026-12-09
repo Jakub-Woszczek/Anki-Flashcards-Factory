@@ -1,29 +1,44 @@
 # Diki: content identity and curation contract
 
-Last updated: 2026-11-29.
+Last updated: 2026-12-03.
 
-Specification status: English headword and Polish selection compatibility goals,
-acceptable alternate headwords, human selection, and the missing-entry
-definition/destination are confirmed. Recovering selected text is sufficient;
-original sense-group identity is not required. Exact Polish encoding and the
-tentative selection-only direction remain open. Historical missing-note formats
-are outside the current review focus. Cache/snapshot policy, dialect-neutral audio,
-and the current CLI-only role of examples are recorded. Detailed fetching/layout
-rules and remaining workflow expectations are still being reviewed.
+Specification status: the owner defines Diki compatibility relative to the current
+HTML parser: running the current parser over retained Diki HTML for an Anki note
+should reproduce the corresponding saved note content. English headword and Polish
+selection compatibility goals, acceptable alternate headwords, human selection,
+and the missing-entry definition/destination are confirmed. Recovering selected
+text is sufficient; original sense-group identity is not required. Exact Polish
+encoding and the tentative selection-only direction remain open. Historical
+missing-note formats are outside the current review focus. Cache/snapshot policy,
+dialect-neutral audio, and the current CLI-only role of examples are recorded.
+Detailed fetching/layout rules and remaining workflow expectations are still being
+reviewed.
 
 Implementation status: original-cased English headword resolution is implemented
-for browser/CLI processing (2026-11-21). Full Polish compatibility and historical
-collection compatibility are not established as enforced or achieved.
+for browser/CLI processing (2026-11-21). A read-only audit now checks whether each
+in-scope stored `en_word` matches the current parser's resolved headword. Full
+field-by-field reconciliation across the historical collection is not implemented.
 
 Verification status: the original walkthrough used source inspection, an
 owner-provided excerpt, and read-only Anki structure inspection. The later
 Basel/lead-astray investigation explicitly compared live Diki query casing and
-added offline regressions. No collection compatibility audit was performed.
+added offline regressions. A read-only `en_word` compatibility audit ran against
+the active Anki profile and retained HTML on 2026-12-03. Four owner-authorized,
+casing-only `en_word` corrections were read back, and the subsequent audit found
+2,290/2,290 exact headword matches. Broader content reconciliation remains
+unverified.
 
 ## Diki compatibility
 
-**Diki compatibility** covers both the identity of the stored English word and
-the relationship of stored Polish content to Diki's extracted translation strings:
+**Diki compatibility is relative to the current parser version.** For an
+in-scope note, running the current Diki HTML parser over the retained source HTML
+associated with that note should reproduce the corresponding content saved in the
+Anki flashcard. When the parser changes, older notes can become out of date with
+that definition and may need a reconciliation pass against the new parser output.
+This is the owner's definition, confirmed 2026-12-03. It describes a compatibility
+goal and future reconciliation feature; it does not authorize automatic note edits.
+
+The established content dimensions are:
 
 - **English compatibility:** Anki's `en_word` uses a headword under which Diki
   represents the relevant entry, rather than merely the original lookup query or
@@ -36,7 +51,10 @@ the relationship of stored Polish content to Diki's extracted translation string
 The owner first named the English goal, then explicitly extended the goal to
 Polish selections. Identification of selected text is sufficient; identifying the
 original sense group for that text is unnecessary. Exact stored-field encoding
-is still open; this is not yet a complete field parser contract.
+is still open; this is not yet a complete field parser contract. The read-only
+headword audit is a first, limited check: it tests only whether `en_word` equals
+the current parser's resolved headword, not whether all parsed Diki output matches
+all note fields.
 
 For the normal Diki-backed vocabulary workflow, this is the intended identity of
 the English content. The owner always wants Diki's stored English form.
@@ -113,9 +131,14 @@ The owner aims to make normal Diki-backed English and Polish content compatible,
 which is expected to be useful for future processing. Existing collection entries
 may not all meet that goal, particularly manually created older notes.
 
-This is a target, not evidence that the whole collection currently complies. No
-new collection migration, rewrite, or compatibility-audit implementation was
-requested or performed in this interview batch.
+This is a target, not evidence that every note field complies. The read-only
+headword and Polish audits are recorded in the [Diki compatibility feature](../features/diki-compatibility.md).
+The owner-directed one-time Polish translation reconciliation completed on
+2026-12-08 for the three normal vocabulary note types; the current audit reports no
+no-match translations and 12 empty fields queued for manual recreation. That
+exploratory comparison does not define a versioned `pl_translation` encoding
+contract. Reconciliation of other parser-produced note fields still needs
+field-specific target contracts and explicit review rules.
 
 The existing [`en_word` version 3 contract](../../note-data-contracts.md) validates
 stored syntax; it does not establish dictionary membership or Diki compatibility.
@@ -213,7 +236,9 @@ merely a duplicate workaround or a feature for visibly changing meanings. See
 These observations explain the remaining design questions, not a decision to
 replace the current field format or reject existing content. Plain extracted
 strings are the comparison goal; HTML escaping/separators and any normalization
-need explicit rules before a parser or compatibility audit can be implemented.
+need explicit rules before a definitive contract-level compatibility audit can be
+implemented. An exploratory best-effort comparison is recorded in the
+[Diki compatibility feature](../features/diki-compatibility.md).
 
 ### Confirmed reconstruction scope
 
