@@ -60,7 +60,7 @@ deck. Custom cards initially select the missing-Diki type and its destination.
 | Action | Source result | Anki result |
 | --- | --- | --- |
 | Create and continue | Consume the current source entry after verification or acknowledged creation with unavailable confirmation | Create note |
-| Update and continue | Consume the current source entry after verified update | Update existing note in place; preserve current card decks |
+| Update and continue | Consume the current source entry after verified update | Update existing note in place; move all its cards together to the resolved/overridden destination |
 | Discard from queue | Consume the current source entry | No Anki mutation |
 | Create custom card | Same creation-completion rule as above | Create the configured manual note |
 

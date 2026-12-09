@@ -20,7 +20,7 @@ from tools.image_benchmark import (
 class ImageBenchmarkTests(unittest.TestCase):
     def test_mutating_anki_actions_are_rejected_before_transport(self):
         with patch("tools.image_benchmark.requests.post") as post:
-            for action in ("addNote", "updateNoteFields", "storeMediaFile", "sync"):
+            for action in ("addNote", "updateNoteFields", "changeDeck", "storeMediaFile", "sync"):
                 with self.assertRaises(BenchmarkError):
                     anki_read(action)
             post.assert_not_called()

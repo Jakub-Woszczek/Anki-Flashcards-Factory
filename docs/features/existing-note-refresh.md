@@ -24,7 +24,7 @@ translation artifacts. A future collection-wide cleanup might eventually reduce
 or remove the need for this opportunistic refresh feature. That is a possible
 future outcome, not a decision to deprecate it now. Before planning broad cleanup,
 the owner wants structured target data contracts that define what to migrate to.
-See [the contract-first cleanup discussion](../roadmap.md#future-discussion-contract-first-cleanup-of-older-notes).
+See [historical-note reconciliation](../roadmap.md#historical-note-reconciliation-to-current-diki-parser-output).
 
 ## Intended outcome
 
@@ -85,9 +85,23 @@ non-Diki-compatible historical English headword.
   update produces recoverable source selections.
 - Settle edit/custom-translation behavior when the owner is ready. Source-group
   identity is already confirmed unnecessary and is not a remaining blocker.
-- Deck preservation is settled and implemented. A detailed policy for other
-  fields/tags and learned-card state remains separate; the owner's latest answer
-  explained the cleanup purpose rather than enumerating all preservation rules.
+- Destination movement and retaining learned-card history are owner-confirmed and
+  implemented. Other field/tag behavior remains separate.
+
+## Case-only matching
+
+Existing-note matching prefers an exact-case English field. When Diki does not
+distinguish a headword's case, it also accepts one unambiguous historical case-only
+spelling. Actual Anki fields are validated; the local index is advisory. Meaningful
+case distinctions such as `Polish` versus `polish` remain protected. These rules
+were implemented with [ADR 0005](../decisions/0005-diki-headwords-and-case.md).
+
+On 2026-11-24, the pending `Demeanor` casing concern was retired because this
+mechanism already covers `Demeanor` versus `demeanor`. The existing regression
+`test_index_hit_and_anki_candidates_do_not_conflate_case_distinct_entries` in
+`tests/test_diki_headwords.py` covers exact-case preference, case-distinct rejection,
+and the permitted case-only fallback. The specific `Demeanor` collection result
+was not verified live.
 
 ## Alternative-headword matching
 

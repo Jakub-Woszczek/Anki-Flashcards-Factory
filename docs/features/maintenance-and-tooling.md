@@ -86,7 +86,8 @@ retiring all inspected cleanup candidates:
 
 The browser's active local-index lookup/add/delete operations and legacy JSON
 index import remain. Audio still uses the shared cache and AnkiConnect upload to
-the active profile; refresh preserves original decks.
+the active profile; existing-note refresh updates in place and routes all cards
+together to its resolved destination.
 
 `T-001` removed the three obsolete early live smoke tests, originating in initial
 commit `d301a5d` (2025-09-23):

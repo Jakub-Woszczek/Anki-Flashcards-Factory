@@ -88,7 +88,7 @@ retired. Active browser index operations and cached audio upload remain. See the
 | --- | --- | --- |
 | Pending vocabulary/order | Source word file itself | Main/book `.txt` files are live consuming queues; `Q-001` retired the SQLite word snapshots |
 | Anki notes, cards, decks, learning state | Local Anki | Access through AnkiConnect; local indexes/journals do not replace the collection |
-| New-note destinations | Editable global/source note-type rules plus one-card overrides | Profile-scoped deck IDs in the existing SQLite database; backend resolves live names, while existing-note refresh preserves actual decks. [Routing and code map](features/anki-target-routing.md) |
+| Note destinations | Editable global/source note-type rules plus one-card overrides | Profile-scoped deck IDs in the existing SQLite database; existing-note updates resolve a destination and move all sibling cards together. [Routing and code map](features/anki-target-routing.md) |
 | Dictionary source | Retained HTML/audio snapshot | Shared local files with metadata; no routine refresh, per ADR 0003 |
 | Stored-field rules | Agreed note contracts | Current parser/auditor covers `en_word` syntax only |
 | Save verification/recovery | Local operation journal | Expected/observed content and original decks support read-back/retry; acknowledged-but-unverified creation is recorded distinctly |
@@ -109,7 +109,7 @@ Intended/confirmed direction:
 1. Take the current entry from the source word queue.
 2. Use Diki source content to establish the relevant English headword and Polish alternatives.
 3. The owner evaluates existing-note redundancy and selects useful translations.
-4. Create a note or deliberately refresh an older note. Refresh preserves existing decks.
+4. Create a note or deliberately refresh an older note. Refresh updates in place and routes all existing cards together, preserving their learned identity/history.
 5. Resolve only the current source entry after the appropriate outcome; preserve concurrent capture.
 
 Current safeguards include source-entry-scoped save intents, Anki read-back,
