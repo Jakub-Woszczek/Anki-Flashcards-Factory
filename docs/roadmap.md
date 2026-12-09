@@ -88,14 +88,12 @@ the existing-note inventory continues to request missing HTML only.
 
 ## Future discussion: example sentences in Anki notes
 
-The owner added example extraction to see word usage during CLI lookup. There
-are also plans to include examples in finished Anki notes, but the owner explicitly
-identifies this as a whole feature for another session.
-
-Status: deferred. The existing parser, CLI output, and Anki `sentences` hint are
-building blocks, not a complete authoring/storage design. Do not infer sentence
-selection, generation, automatic insertion, migration, or field contracts yet.
-See [current example purpose](contracts/diki.md#example-sentences).
+The owner approved the stored-field appearance and meaning-linked selection rules.
+The existing `take` test note demonstrates the styling. A read-only audit has
+measured recoverable examples and identified ambiguous historical notes. Automatic
+population of new/refreshed notes and any collection-wide write pass are not yet
+implemented or authorized. See the [Diki sentence contract](contracts/diki.md#example-sentences)
+and [audit feature](features/example-sentences.md).
 
 ## Deferred follow-up: existing-note image workflow
 

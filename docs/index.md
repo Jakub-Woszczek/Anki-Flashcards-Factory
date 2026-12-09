@@ -34,6 +34,7 @@ distinguish confirmed requirements, current behavior, open decisions, and gaps.
 - [Experimental image-search benchmark](features/image-search-benchmark.md)
 - [Optional images during new-word processing](features/image-authoring.md)
 - [Meaning-linked verb forms and recordings](features/verb-forms.md)
+- [Example sentences in Anki notes](features/example-sentences.md)
 - [Maintenance, retired workflows, and quality tooling](features/maintenance-and-tooling.md)
 
 ## Decisions and future work

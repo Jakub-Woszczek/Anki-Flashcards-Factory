@@ -356,17 +356,49 @@ decisions rather than silently merged. See [implemented behavior](../features/ve
 
 ## Example sentences
 
-Current owner-confirmed purpose: **show examples of usage during CLI lookup** so
-the owner can understand how a word is used. The parser extracts examples attached
-to Diki meanings and `tools/diki_lookup.py` displays English with Polish when
-available.
+Diki examples remain attached to their meaning rows. For each selected Polish
+translation row, store at most the first attached bilingual example in the Anki
+`sentences` field. If the example has no Polish text, retain its English sentence
+without inventing a translation. A selected row without examples contributes
+nothing; when no selected row contributes an example, leave `sentences` empty so
+Anki's `hint:sentences` filter has no reveal to show.
 
-The owner also has plans to add example sentences to Anki notes, but explicitly
-defers this as a substantial feature for another session. Existing parsing and the
-Anki `sentences` field do not establish a current note-population requirement.
-No sentence migration, selection UI, generation source, or stored-field contract
-is being specified by this answer. See
-[the deferred sentence feature](../roadmap.md#future-discussion-example-sentences-in-anki-notes).
+The approved appearance, trialled on `take` in `English::test`, is a collapsed
+sentence hint containing one block per represented row. The selected Polish
+translation(s) label each block in soft green (`#a9c9ad`); the English example is
+soft blue (`#a9bfe0`), with an exact whole-word occurrence of the English headword
+bolded; available Polish example text is white (`#ffffff`). Preserve source
+capitalization and escape source strings before adding markup. The sentence block
+uses `66.666%` font size. The existing card template's `hint:sentences` controls
+reveal/collapse; do not add an inner toggle. If there are no sentences, there is no
+sentence content/toggle. The hidden/revealed content remains available in the
+existing card directions according to their current templates.
+
+For bolding, try the saved English word first, then the selected Diki entry's
+alternative headwords in dictionary order. For each candidate, recognize its exact
+whole-word spelling first, followed by common regular English plural/third-person,
+`-ing`, and `-ed` spelling forms (including consonant doubling and final `e`/`y`
+rules). For recognized phrases, inflect only the lexical head at the beginning
+and keep the remaining phrase anchored: `close in` can match `closing in`, and
+`nugget of wisdom` can match `nuggets of wisdom`, not `nugget of wisdoms`.
+Diki's `sb`/`sth`/`somebody`/`something` placeholders are object slots and may be
+omitted or realized by a short object phrase, while the other phrase words remain
+anchored. Do not infer irregular forms, synonyms, or other paraphrases. Preserve
+case-sensitive Diki headword distinctions. If the Polish translation occurs in
+multiple Diki rows and the historical note cannot identify its source row, use
+the first matching row in parser order; this is the owner's selected fallback.
+
+The original live note, note ID `1796853294667`, is the visual test fixture in
+`English::test`. Its two examples demonstrate the green translation labels, blue
+English examples with bold `Take`/`take`, white Polish examples, and approved size.
+This live note is not a permanent test fixture in the code repository.
+
+Existing notes require careful reconstruction: saved Polish values may repeat in
+different Diki rows, be custom/edited, or have lost row separators. Automatic
+population must use retained HTML only, apply the first-row fallback above, and
+report remaining edge cases before any collection write. The read-only
+[sentence coverage audit](../features/example-sentences.md) estimates what can be
+reconstructed; it does not update Anki.
 
 ## Cached source material and compatibility checks
 
