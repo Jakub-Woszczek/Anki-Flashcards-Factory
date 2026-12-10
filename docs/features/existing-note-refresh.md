@@ -41,9 +41,10 @@ See [historical-note reconciliation](../roadmap.md#historical-note-reconciliatio
   its effective note type's source/global destination is used.
 - Every card belonging to the existing note moves together to the selected
   destination, including siblings currently in different decks.
-- Updating stays on the same note ID to preserve learning history. A note-type
-  mismatch is reported and refused because AnkiConnect has no supported,
-  history-preserving conversion action; deletion/recreation is not used.
+- Updating stays on the same note ID to preserve learning history. Refresh
+  reports and refuses a note-type mismatch. The separate
+  [verb-form migration](verb-forms.md#existing-note-migration--2026-12-10) used
+  explicit native template mappings and verified card history.
 
 See the [Diki compatibility contract](../contracts/diki.md) for the English/Polish
 distinction and the tentative selection-only direction. The owner is considering

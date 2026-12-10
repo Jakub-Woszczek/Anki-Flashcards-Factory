@@ -1,6 +1,6 @@
 # Anki integration and existing collection structure
 
-Last updated: 2026-12-03.
+Last updated: 2026-12-10.
 
 Status: live inventory with owner-confirmed deck history, default note type, image
 candidate semantics, and missing-entry definition. Other behavior is still being clarified.
@@ -99,9 +99,9 @@ the whole field to a bordered grid with a dialect header and both tense rows.
 
 The global/source/one-card routing precedence applies to the new type. Its English
 field remains plain text under the existing parser; normal HTML inventory includes
-the new type. Existing ordinary notes are not converted/moved by authoring; the
-[temporary migration decision](../decisions/0011-verb-form-rollout.md) records the
-owner's future one-time migration. See [verb forms](../features/verb-forms.md).
+the new type. Authoring does not convert an existing ordinary note. The separate
+[one-time migration](../features/verb-forms.md#existing-note-migration--2026-12-10)
+converted eligible existing notes and moved their cards to the verb-form deck.
 
 ## Historical deck context
 
@@ -211,11 +211,10 @@ Finding an existing note does not imply that multiple Anki notes exist, so the U
 uses existing-note wording. The redundant keep-existing action and duplicate-note
 deletion were retired in Q-001 at the owner's request; overwrite uses in-place
 update rather than deleting/recreating learned cards. Updates
-retain the note ID and lock the English field. If the selected note type differs
-from the existing type, the update is refused: the supported AnkiConnect API has no
-history-preserving note-type conversion action, and the app must not delete/recreate
-the note. These are current capabilities, not yet a complete owner-confirmed
-duplicate/update policy.
+retain the note ID and lock the English field. Routine updates refuse a different
+note type. The dedicated verb-form migration used a verified native conversion
+with explicit template mappings. These are current capabilities, not yet a
+complete owner-confirmed duplicate/update policy.
 
 Since 2026-11-22, existing-note matching searches the selected Diki entry's genuine
 English alternatives in dictionary order. An existing `anaesthetic` note can be
@@ -251,11 +250,10 @@ historical moves.
 The update remains against the same note ID; the app validates every card ID, moves
 all of them with AnkiConnect `changeDeck`, updates fields/tags, then verifies fields,
 tags, note ID, and the destination by deck identity on read-back and retry. This
-preserves card scheduling/history while allowing deck placement to change. A
-different note type is refused before note/card changes because AnkiConnect does not
-provide a supported in-place conversion operation that this app can verify as
-history-preserving. Updates through add-word and review use the same preservation
-rules.
+preserves card scheduling/history while allowing deck placement to change.
+A different note type is refused before note/card changes; the refresh workflow
+does not perform native template mapping and conversion verification. Updates
+through add-word and review use the same preservation rules.
 
 This does not establish a complete policy for every other mutable field or tag.
 Scheduling/history is preserved by updating fields and moving the existing card IDs,

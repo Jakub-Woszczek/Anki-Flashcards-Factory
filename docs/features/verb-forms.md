@@ -1,8 +1,8 @@
 # Meaning-linked Diki verb forms
 
 Implemented 2026-11-29. The [Diki contract](../contracts/diki.md#verb-forms)
-owns the content/rendering rules. The [temporary rollout decision](../decisions/0011-verb-form-rollout.md)
-defers the separate existing-note migration until full HTML coverage is available.
+owns the content/rendering rules. The
+[one-time existing-note migration](#existing-note-migration--2026-12-10) is complete.
 
 ## Authoring and Anki presentation
 
@@ -91,13 +91,11 @@ reveal/player styles. Actual rendered English sides again passed the isolated
 browser check for closed/open/reset behavior, correct player invocation, and 70%
 font sizing. Anki read-back confirmed that only main-word audio remains in its
 automatic playback markup and that the form recording hashes/card state were
-retained. Saved notes acquire the new field markup when authored or refreshed;
-the separately scoped historical-note migration remains deferred.
+retained. Saved verb-model notes acquire the field markup when authored or refreshed.
 
 Existing verb-model notes can be refreshed in place; the model is recognized at
-lookup, and English, note identity, existing images, and card decks retain the normal
-refresh protections. Existing ordinary notes are not converted or moved by this
-feature. Their separately scoped migration remains pending.
+lookup, and the [normal refresh rules](existing-note-refresh.md) apply. Routine
+authoring and refresh do not convert an ordinary note to the verb model.
 
 ## Meaning identity and unresolved selections
 
@@ -113,6 +111,32 @@ content. Edited/custom translations without a confirmed meaning, ambiguous old
 strings, and selections spanning conflicting conjugation sets are reported/logged.
 Conflicting sets are not silently merged; their forms are left unfilled for the
 owner's later policy decision. Other confirmed information can still be saved.
+
+## Existing-note migration — 2026-12-10
+
+The one-time migration converted **25** older ordinary vocabulary notes and
+moved their **50 existing cards** to `English::9#-verb-forms` in the `User 1`
+profile. The source decks were `English::8#` (15 notes), `English::3#` (6),
+`English::1#` (2), and `English::7#` (2).
+
+Eligibility required a unique conjugation for the saved Polish selections from
+integrity-checked retained Diki HTML. Seven ordinary notes with form blocks on
+their headword taught different senses and were skipped. The eligible picture
+notes `swell` and `wring` kept their one-card type; the separate `shrink` test note
+already used the destination type. No Diki downloads were needed. All 25 notes
+received form text; six received play buttons for 11 distinct cached recordings.
+
+Anki's native conversion mapped the two card templates one-to-one. The operation
+was rehearsed on a backup copy, then applied through the installed AnkiConnect
+conversion API, followed by a `verb_forms` field update and a move of the original
+card IDs. Live read-back verified all 50 rendered cards, preserved the original
+fields, tags, note/card IDs, flags and scheduling values, and found all 392 review
+entries for those cards unchanged. No unrelated note or card changed. Collection
+totals remained 2,380 notes and 4,294 cards.
+
+The pre-migration collection/media backup, checksums, and migration receipt are
+in `~/Library/Application Support/Anki migration backups/verb-forms-20261210T185735Z/`.
+The migration did not initiate AnkiWeb sync.
 
 ## Independent recordings and remote preparation
 
