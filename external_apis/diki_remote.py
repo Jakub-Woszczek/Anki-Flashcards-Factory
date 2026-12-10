@@ -366,7 +366,7 @@ class RemoteDownloads:
 
     def submit_images(self, words, resources, *, remember=True, priority="buffer"):
         if priority not in {"buffer", "source_backlog"}:
-            raise ValueError("Pictures require a source preparation priority")
+            raise ValueError("Pictures require buffer or backlog priority")
         records = {}
         for query in dict.fromkeys(words):
             self._check_stop()
@@ -388,9 +388,6 @@ class RemoteDownloads:
     def _submit_media(self, records, resources, *, remember, capability):
         if not records:
             return {"queued": 0, "alreadyKnown": 0}
-        status = self.status()
-        if not isinstance(status, dict) or status.get(capability) != 1:
-            raise RemoteError(f"Update the remote worker to enable {capability} preparation")
         with resources.db() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS remote_submissions (
                 origin TEXT NOT NULL, goal TEXT NOT NULL, PRIMARY KEY(origin,goal))""")
@@ -411,6 +408,11 @@ class RemoteDownloads:
             for record in records
             if hashlib.sha256(canonical(record)).hexdigest() not in accepted
         ]
+        if not fresh:
+            return {"queued": 0, "alreadyKnown": 0}
+        status = self.status()
+        if not isinstance(status, dict) or status.get(capability) != 1:
+            raise RemoteError(f"Update the remote worker to enable {capability} preparation")
         queued = known = 0
         batches: list[list[dict]] = []
         for record in fresh:

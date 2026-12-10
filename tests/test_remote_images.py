@@ -258,7 +258,10 @@ class TestRemoteImages(RemoteFixture):
             self.local.root,
             Mock(),
             words_dir=words,
-            inventory_loader=lambda: {"words": ["coverage"]},
+            inventory_loader=lambda: {
+                "words": ["coverage", "trunk", "boot"],
+                "imageFreeWords": ["trunk", "boot"],
+            },
         )
         preparation.reconcile(self.client, self.local)
         records = [item for body in self.adapter.job_bodies for item in body["items"]]
@@ -273,6 +276,62 @@ class TestRemoteImages(RemoteFixture):
         )
         self.assertEqual(source.read_text(), content)
         self.get.assert_not_called()
+
+    def test_existing_note_backfill_uses_cached_html_and_imports_remote_jpegs(self):
+        words = self.root / "words"
+        words.mkdir()
+        self.local._save("boot", "html", GALLERY, 200, "fixture", True)
+        self.local._save("plain", "html", HTML, 200, "fixture", True)
+        late_gallery = GALLERY.replace(b"boot", b"later").replace(b"dictpict", b"dic&#116;pict")
+        self.get.side_effect = lambda url, **kwargs: response(
+            self.jpeg if url.endswith(".jpg") else late_gallery
+        )
+        inventory = {"words": ["trunk", "boot", "plain", "later"]}
+        preparation = RemotePreparation(
+            self.local.root,
+            Mock(),
+            words_dir=words,
+            inventory_loader=lambda: inventory,
+        )
+        preparation.reconcile(self.client, self.local)
+        # Older inventories can still queue missing HTML, but cannot identify image-free notes.
+        self.assertEqual(
+            [item for body in self.adapter.job_bodies for item in body["items"]],
+            [{"word": "later", "need_audio": False, "priority": "coverage"}],
+        )
+        inventory["imageFreeWords"] = ["trunk", "plain", "later"]
+        preparation.reconcile(self.client, self.local)
+        first_picture_batch = self.adapter.job_bodies[-1]["items"]
+        self.assertEqual(len(first_picture_batch), 2)
+        self.assertTrue(
+            all(
+                item["priority"] == "source_backlog"
+                and not item["need_audio"]
+                and item["image_plan"]["query"] == "trunk"
+                for item in first_picture_batch
+            )
+        )
+        self.assertEqual(len(self.adapter.job_bodies), 2)
+        self.get.assert_not_called()
+        self.service.run_cycle()
+        self.client.pull(self.local, startup=True)
+        self.assertTrue(
+            all(self.images.diki_prepared(plan, require_asset=True) for plan in self.plans)
+        )
+        preparation.reconcile(self.client, self.local)
+        later_picture = self.adapter.job_bodies[-1]["items"]
+        self.assertEqual(len(later_picture), 1)
+        self.assertEqual(later_picture[0]["image_plan"]["query"], "later")
+        self.assertEqual(len(self.adapter.job_bodies), 3)
+        self.service.run_cycle()
+        self.client.pull(self.local, startup=True)
+        self.assertTrue(
+            self.images.diki_prepared(later_picture[0]["image_plan"], require_asset=True)
+        )
+        preparation.reconcile(self.client, self.local)
+        self.assertEqual(len(self.adapter.job_bodies), 3)
+        self.assertEqual(self.get.call_count, 4)
+        self.local_get.assert_not_called()
 
     def test_older_worker_reports_media_error_without_starving_coverage(self):
         words = self.root / "words"

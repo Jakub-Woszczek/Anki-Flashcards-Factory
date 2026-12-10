@@ -1,7 +1,7 @@
 # Remote Diki downloader
 
-Last updated: 2026-12-01. Manual downloads verified live; automatic scheduling
-implemented locally and requires an updated worker deployment.
+Last updated: 2026-12-10. The existing-note picture backfill uses the worker's
+existing image-plan and backlog support.
 
 The owner requested restoring the Northflank downloader from stash
 `8d5a6b5570d15ae80eb73ea66650c7ab51c0b13e` (index parent `12bc1d6`) while
@@ -170,9 +170,10 @@ panel without blocking vocabulary processing.
   2026-11-24, the separate [existing-note coverage worker](offline-cache.md#strict-coverage-for-existing-anki-notes)
   also reconciles this export with Anki once per launch, after publishing saved
   statistics. Version 2 retains note IDs/fields/errors alongside the word list.
-- The remote scheduler reads that saved file and submits **only missing HTML**,
-  reusing partial cache coverage and safe capitalization aliases. Successful
-  inventory reconciliation notifies it to reconsider the refreshed word list. The
+- The remote scheduler reads that saved file and submits **only missing HTML** at
+  coverage priority, reusing partial cache coverage and safe capitalization aliases.
+  The [picture backfill](#existing-note-picture-backfill--2026-12-10) runs separately.
+  Successful inventory reconciliation notifies it to reconsider the refreshed word list. The
   inventory is outside `words_to_add/` and cannot become a consuming source queue.
 - Eligible buffer jobs precede eligible coverage jobs, which precede remaining-source
   jobs, FIFO within each class.
@@ -236,6 +237,7 @@ owns the detailed scheduling and transfer rules.
 | `buffer` (0) | First 100 nonempty occurrences of each file, before deduplication | HTML, main pronunciation, available form recordings, direct Diki pictures |
 | `coverage` (1) | Saved existing-Anki vocabulary inventory | Missing HTML only |
 | `source_backlog` (2) | All remaining source vocabulary | Same resources as buffers |
+| `source_backlog` (2) | Existing Anki notes without a picture | Direct Diki pictures from retained HTML |
 
 Discovery reads each file once; shared words/resources download once, meaningful
 case remains separate, and source advancement promotes already queued work.
@@ -314,6 +316,29 @@ entrypoint smoke test under a 256 MiB limit. Authenticated status exposed
 requests and external networking disabled. All implementation tests used temporary
 data and fake integrations; no personal inventory was exported and the live worker
 was not changed.
+
+## Existing-note picture backfill — 2026-12-10
+
+The read-only startup Anki inventory records words with at least one in-scope
+note without an `<img src>` in its stored fields. Previously saved inventories
+still drive HTML coverage; a successful Anki reconciliation (or
+`tools.diki_remote export-coverage`) supplies the picture eligibility list.
+One note's existing image does not exclude another image-free note for the same
+word. A note type that supports pictures can still qualify if its fields lack one.
+
+The coordinator reads verified cached Diki HTML and queues direct JPEG links from
+the resolved entry at backlog priority. Words in the source queues use their
+existing source priority. Jobs are deduplicated by URL and reuse prepared assets,
+missing-picture receipts, and accepted remote goals. The worker downloads the
+JPEGs; the Mac validates and imports the results into `image_cache` before ACK.
+Anki fields, cards, and queues are not changed. Choosing and attaching a picture
+for an existing note's meaning is a separate workflow.
+
+Restart the updated Mac app with Anki running to refresh the inventory and submit
+the backfill. A worker already reporting `imagePlansVersion: 1` and
+`sourceBacklogVersion: 1` needs no redeployment for this change. As with other
+resources, pictures that finish after the startup drain are picked up on a later
+launch or by `.ankiFac/bin/python -m tools.diki_remote pull`.
 
 ## Node connection indicator
 

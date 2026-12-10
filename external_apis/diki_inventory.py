@@ -3,14 +3,29 @@
 import json
 from datetime import UTC, datetime
 
+from bs4 import BeautifulSoup
+
 from backend.note_contracts import NOTE_TYPES, parse_en_word
 from backend.settings import data_path, diki_coverage_inventory
 from external_apis.diki_remote import atomic_file
 from external_apis.diki_resources import normalize_word
 
 
+def _has_image(fields):
+    for field in fields.values():
+        value = field.get("value")
+        if not isinstance(value, str) or "<img" not in value.lower():
+            continue
+        for image in BeautifulSoup(value, "html.parser").find_all("img"):
+            source = image.get("src")
+            if isinstance(source, str) and source.strip():
+                return True
+    return False
+
+
 def export_inventory(api, *, cancelled=lambda: False):
     words = {}
+    image_free_words = {}
     invalid = []
     inventory_notes = []
     seen = set()
@@ -49,7 +64,8 @@ def export_inventory(api, *, cancelled=lambda: False):
                         "A note changed type during export; inventory was not replaced"
                     )
                 checked += 1
-                value = note.get("fields", {}).get("en_word", {}).get("value")
+                fields = note.get("fields", {})
+                value = fields.get("en_word", {}).get("value")
                 record = {
                     "noteId": note["noteId"],
                     "word": value if isinstance(value, str) else None,
@@ -63,6 +79,8 @@ def export_inventory(api, *, cancelled=lambda: False):
                     record["error"] = str(error)
                 else:
                     words.setdefault(word, None)
+                    if not _has_image(fields):
+                        image_free_words.setdefault(word, None)
                 inventory_notes.append(record)
     if read("getActiveProfile") != profile:
         raise ValueError("Anki profile changed during export; inventory was not replaced")
@@ -73,6 +91,7 @@ def export_inventory(api, *, cancelled=lambda: False):
         "noteTypes": list(NOTE_TYPES),
         "checked": checked,
         "words": list(words),
+        "imageFreeWords": list(image_free_words),
         "notes": inventory_notes,
         "invalidCount": len(invalid),
         "invalidSamples": invalid[:20],
@@ -135,6 +154,17 @@ def load_inventory():
             or value["words"] != list(valid_words)
         ):
             raise ValueError("Inconsistent note inventory; explicitly export it again")
+        if "imageFreeWords" in value:
+            image_free_words = value["imageFreeWords"]
+            if (
+                not isinstance(image_free_words, list)
+                or any(
+                    not isinstance(word, str) or word not in valid_words
+                    for word in image_free_words
+                )
+                or len(set(image_free_words)) != len(image_free_words)
+            ):
+                raise ValueError("Invalid image-free vocabulary; explicitly export it again")
     return {**value, "available": True}
 
 

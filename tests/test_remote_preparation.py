@@ -520,7 +520,10 @@ class TestInventoryAndWindows(TestCase):
             3: (models[1], "Polish"),
             4: (models[1], "<img src=x>"),
             5: (models[2], "weave"),
+            6: (models[1], "picture"),
+            7: (models[2], "weave"),
         }
+        image_fields = {3: '<img src="first.jpg">', 5: "<img>", 6: '<IMG SRC="picture.jpg">'}
         api = Mock(last_error=None)
 
         def invoke(action, **params):
@@ -535,7 +538,10 @@ class TestInventoryAndWindows(TestCase):
                     {
                         "noteId": identifier,
                         "modelName": values[identifier][0],
-                        "fields": {"en_word": {"value": values[identifier][1]}},
+                        "fields": {
+                            "en_word": {"value": values[identifier][1]},
+                            "image": {"value": image_fields.get(identifier, "")},
+                        },
                     }
                     for identifier in params["notes"]
                 ]
@@ -543,12 +549,13 @@ class TestInventoryAndWindows(TestCase):
 
         api.invoke.side_effect = invoke
         inventory = export_inventory(api)
-        self.assertEqual(inventory["words"], ["Polish", "polish", "weave"])
-        self.assertEqual(inventory["checked"], 5)
+        self.assertEqual(inventory["words"], ["Polish", "polish", "picture", "weave"])
+        self.assertEqual(inventory["imageFreeWords"], ["Polish", "polish", "weave"])
+        self.assertEqual(inventory["checked"], 7)
         self.assertEqual(inventory["invalidCount"], 1)
         save_inventory(inventory)
         api.reset_mock()
-        self.assertEqual(load_inventory()["words"], inventory["words"])
+        self.assertEqual(load_inventory(), {**inventory, "available": True})
         api.invoke.assert_not_called()
         self.assertFalse((self.root / "words_to_add").exists())
 

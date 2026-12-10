@@ -133,7 +133,9 @@ class RemotePreparation:
         result = client.submit(words, resources, priority="buffer", remember=True)
         queued = result["queued"]
         self._update(queued=self.status()["queued"] + queued)
-        self._submit_source_media(client, resources, words, "buffer", errors)
+        self._submit_media(
+            resources, words, "buffer", errors, client.submit_verb_audio, client.submit_images
+        )
         inventory = self.inventory_loader()
         self._update(
             coverageAvailable=inventory.get("available", True),
@@ -150,6 +152,13 @@ class RemotePreparation:
         remaining = list(
             dict.fromkeys(word for source in lists for word in source.words if word not in window)
         )
+        source_words = window.union(remaining)
+        image_backfill = [
+            word for word in inventory.get("imageFreeWords", []) if word not in source_words
+        ]
+        self._submit_media(
+            resources, image_backfill, "source_backlog", errors, client.submit_images
+        )
         if remaining:
             try:
                 client.require_source_backlog()
@@ -157,7 +166,14 @@ class RemotePreparation:
                     remaining, resources, priority="source_backlog", remember=True
                 )
                 self._update(queued=self.status()["queued"] + result["queued"])
-                self._submit_source_media(client, resources, remaining, "source_backlog", errors)
+                self._submit_media(
+                    resources,
+                    remaining,
+                    "source_backlog",
+                    errors,
+                    client.submit_verb_audio,
+                    client.submit_images,
+                )
             except RemoteStopped:
                 raise
             except RemoteError as error:
@@ -169,10 +185,10 @@ class RemotePreparation:
             submissionError="; ".join(errors) if errors else None,
         )
 
-    def _submit_source_media(self, client, resources, words, priority, errors):
+    def _submit_media(self, resources, words, priority, errors, *submitters):
         if not words:
             return
-        for submit in (client.submit_verb_audio, client.submit_images):
+        for submit in submitters:
             try:
                 result = submit(words, resources, priority=priority, remember=True)
                 self._update(queued=self.status()["queued"] + result["queued"])
@@ -190,7 +206,7 @@ class RemotePreparation:
                 self._update(drain="downloading", drainError=None)
                 result = client.pull(resources, startup=True)
                 self._update(drain="complete", wordsImported=result["wordsImported"])
-                # Newly imported coverage HTML may make an audio-only buffer goal possible.
+                # Imported HTML can advertise both source media and backfill pictures.
                 self.notify()
         except RemoteStopped:
             self._update(drain="interrupted")

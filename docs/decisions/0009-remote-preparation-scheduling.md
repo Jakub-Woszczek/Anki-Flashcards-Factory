@@ -13,6 +13,10 @@ coverage is second, and the remaining source words are third. Both source tiers
 include direct Diki pictures and advertised verb-form recordings as well as HTML
 and main pronunciation. This supersedes the former automatic-submission cap.
 
+Updated 2026-12-10: existing notes without a stored picture also get independent
+Diki picture jobs at backlog priority. The HTML coverage tier itself stays
+HTML-only; this adds cache preparation for the existing-note image workflow.
+
 ## Decision
 
 1. Prepare all pending vocabulary, prioritizing the first **100 pending nonempty
@@ -32,7 +36,8 @@ and main pronunciation. This supersedes the former automatic-submission cap.
    the documented normal note-type scope and excluding Diki-missing/image-only
    types. Export is explicit/read-only, reports unprocessable values, and never
    modifies notes. Ordinary startup does not scan Anki.
-4. Request **only missing HTML** for that inventory, reusing partial local coverage.
+4. At coverage priority, request **only missing HTML** for that inventory, reusing
+   partial local coverage.
    Eligible buffer jobs precede eligible coverage jobs, which precede eligible
    remaining-source jobs. FIFO applies within each priority. Resource goals retain
    their own priority: adding source audio does not promote it to HTML coverage
@@ -40,6 +45,11 @@ and main pronunciation. This supersedes the former automatic-submission cap.
    HTTP requests are not preempted; retries, cooldowns, and storage/failure limits
    remain. The daily HTTP-attempt default is 800; the independent active-runtime
    budget remains 3,600 seconds/day, including pacing waits.
+   The same read-only inventory identifies valid English words with at least one
+   note lacking a stored image. Queue their advertised pictures from verified
+   retained HTML at backlog priority; a word in a source queue follows its source
+   tier. Inventories predating this field remain usable for HTML coverage. Image
+   jobs reuse the existing protocol and transfer workflow without writing to Anki.
 5. At application startup, perform one finite drain of ready job generations
    captured by the server. Do not wait/poll for jobs that finish later. Source
    workspace changes do not start another drain.

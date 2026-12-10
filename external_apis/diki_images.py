@@ -4,6 +4,7 @@ import hashlib
 import io
 import re
 import warnings
+from html import unescape
 from urllib.parse import unquote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup, Tag
@@ -51,14 +52,17 @@ def image_key(url: str) -> str:
 
 
 def image_plans(content: bytes, query: str) -> list[dict]:
-    selection = select_entries(
-        BeautifulSoup(content.decode(), "html.parser"), query, allow_unique=True
-    )
+    document = content.decode()
+    # Avoid building a DOM for pages that cannot contain the picture selector.
+    if "dictpict" not in document and "dictpict" not in unescape(document):
+        return []
+    selection = select_entries(BeautifulSoup(document, "html.parser"), query, allow_unique=True)
+    html_digest = hashlib.sha256(content).hexdigest()
     return [
         {
             "query": query,
             "url": url,
-            "htmlDigest": hashlib.sha256(content).hexdigest(),
+            "htmlDigest": html_digest,
             "discoveryVersion": IMAGE_DISCOVERY_VERSION,
         }
         for url in entry_images(selection.entries)
