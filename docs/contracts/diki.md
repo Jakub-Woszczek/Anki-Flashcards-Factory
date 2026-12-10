@@ -9,15 +9,15 @@ selection compatibility goals, acceptable alternate headwords, human selection,
 and the missing-entry definition/destination are confirmed. Recovering selected
 text is sufficient; original sense-group identity is not required. Exact Polish
 encoding and the tentative selection-only direction remain open. Historical
-missing-note formats are outside the current review focus. Cache/snapshot policy,
-dialect-neutral audio, and the current CLI-only role of examples are recorded.
-Detailed fetching/layout rules and remaining workflow expectations are still being
-reviewed.
+missing-note formats are outside the current review focus. Cache/snapshot policy
+and dialect-neutral audio are recorded. Detailed fetching/layout rules and
+remaining workflow expectations are still being reviewed.
 
 Implementation status: original-cased English headword resolution is implemented
-for browser/CLI processing (2026-11-21). A read-only audit now checks whether each
-in-scope stored `en_word` matches the current parser's resolved headword. Full
-field-by-field reconciliation across the historical collection is not implemented.
+for browser/CLI processing (2026-11-21). Read-only audits check stored English
+headwords, Polish translations, and sentence fields against current Diki parsing
+and rendering. Sentence compatibility compares the text and structure of the
+stored and generated fields.
 
 Verification status: the original walkthrough used source inspection, an
 owner-provided excerpt, and read-only Anki structure inspection. The later
@@ -47,14 +47,22 @@ The established content dimensions are:
   stored `pl_translation` should allow code to identify which translation strings
   the owner selected, using predictable content/serialization rather than guesses
   about manually rewritten text.
+- **Sentence compatibility:** for a populated `sentences` field, the current
+  parser and production renderer must reproduce the stored text, row order,
+  line breaks, and bold emphasis using retained Diki HTML and recoverable
+  selected Polish translations. Equivalent HTML entities and decorative markup
+  do not affect compatibility. Exact HTML equality is reported separately. Skip
+  empty fields for compatibility, even if the renderer would produce an example;
+  that is a coverage gap. If the HTML or selected translations cannot be recovered
+  unambiguously for a populated field, report it as unverifiable. Exclude notes
+  whose cards are all in `English::test` or its subdecks from sentence auditing.
 
 The owner first named the English goal, then explicitly extended the goal to
-Polish selections. Identification of selected text is sufficient; identifying the
-original sense group for that text is unnecessary. Exact stored-field encoding
-is still open; this is not yet a complete field parser contract. The read-only
-headword audit is a first, limited check: it tests only whether `en_word` equals
-the current parser's resolved headword, not whether all parsed Diki output matches
-all note fields.
+Polish selections and, on 2026-12-10, sentence/example output. Identification of
+selected Polish text is sufficient; identifying the original sense group for that
+text is unnecessary. The Polish audit remains an exploratory comparison, while the
+sentence audit compares the content produced by the current renderer. Neither
+implies that every note field is covered by a compatibility audit.
 
 For the normal Diki-backed vocabulary workflow, this is the intended identity of
 the English content. The owner always wants Diki's stored English form.
@@ -364,15 +372,14 @@ nothing; when no selected row contributes an example, leave `sentences` empty so
 Anki's `hint:sentences` filter has no reveal to show.
 
 The approved appearance, trialled on `take` in `English::test`, is a collapsed
-sentence hint containing one block per represented row. The selected Polish
-translation(s) label each block in soft green (`#a9c9ad`); the English example is
-soft blue (`#a9bfe0`), with an exact whole-word occurrence of the English headword
-bolded; available Polish example text is white (`#ffffff`). Preserve source
+sentence hint containing one block per represented row. In Anki's light mode use
+dark green (`#28613b`) for Polish labels, dark blue (`#234d84`) for English
+examples, and the card's text color for Polish examples. In night mode keep soft
+green (`#a9c9ad`), soft blue (`#a9bfe0`), and white (`#ffffff`). The note type's
+CSS selects the palette for the current Anki client. Preserve source
 capitalization and escape source strings before adding markup. The sentence block
-uses `66.666%` font size. The existing card template's `hint:sentences` controls
-reveal/collapse; do not add an inner toggle. If there are no sentences, there is no
-sentence content/toggle. The hidden/revealed content remains available in the
-existing card directions according to their current templates.
+uses `66.666%` font size. The card template's `hint:sentences` controls the reveal;
+do not add an inner toggle. If there are no sentences, there is no reveal.
 
 For bolding, try the saved English word first, then the selected Diki entry's
 alternative headwords in dictionary order. For each candidate, recognize its exact
@@ -390,7 +397,7 @@ the first matching row in parser order; this is the owner's selected fallback.
 
 The original live note, note ID `1796853294667`, is the visual test fixture in
 `English::test`. Its two examples demonstrate the green translation labels, blue
-English examples with bold `Take`/`take`, white Polish examples, and approved size.
+English examples with bold `Take`/`take`, themed Polish examples, and approved size.
 This live note is not a permanent test fixture in the code repository.
 
 Existing notes require careful reconstruction: saved Polish values may repeat in

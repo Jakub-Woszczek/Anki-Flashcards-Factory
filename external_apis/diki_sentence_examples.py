@@ -114,6 +114,11 @@ def _phrase_regex(form):
     return r"(?<![\w'-])" + head + r"(?=" + suffix + r"(?![\w'-]))"
 
 
+def _escape_text(value):
+    """Escape text between HTML tags, where quotes can remain literal."""
+    return html.escape(value, quote=False)
+
+
 def _bold_headword(english, headwords):
     """Try primary then Diki alternative headwords and their regular inflections."""
     for headword, case_sensitive in headwords:
@@ -122,9 +127,17 @@ def _bold_headword(english, headwords):
                 _phrase_regex(form),
                 0 if case_sensitive else re.IGNORECASE,
             )
-            if pattern.search(english):
-                return pattern.sub(lambda match: f"<b>{html.escape(match.group(0))}</b>", english)
-    return html.escape(english)
+            matches = list(pattern.finditer(english))
+            if matches:
+                parts = []
+                end = 0
+                for match in matches:
+                    parts.append(_escape_text(english[end : match.start()]))
+                    parts.append(f"<b>{_escape_text(match.group(0))}</b>")
+                    end = match.end()
+                parts.append(_escape_text(english[end:]))
+                return "".join(parts)
+    return _escape_text(english)
 
 
 def render_candidate(word, rows, matching_headwords=()):
@@ -163,13 +176,13 @@ def render_candidate(word, rows, matching_headwords=()):
         polish = example.get("polish", "").strip()
         block = (
             '<div><b style="color:#a9c9ad;">'
-            + html.escape(", ".join(translations))
+            + _escape_text(", ".join(translations))
             + '</b><br><span style="color:#a9bfe0;">'
             + _bold_headword(english, unique_headwords)
             + "</span>"
         )
         if polish:
-            block += '<br><i style="color:#ffffff;">' + html.escape(polish) + "</i>"
+            block += '<br><i style="color:#ffffff;">' + _escape_text(polish) + "</i>"
         blocks.append(block + "</div>")
     return '<div style="font-size:66.666%;">' + "<br>".join(blocks) + "</div>" if blocks else ""
 

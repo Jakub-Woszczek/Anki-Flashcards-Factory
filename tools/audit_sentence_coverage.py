@@ -1,4 +1,4 @@
-"""Read-only report of Diki examples recoverable for existing Anki notes."""
+"""Read-only audit of Diki example coverage and stored sentence compatibility."""
 
 import argparse
 import hashlib
@@ -9,6 +9,8 @@ from collections import Counter
 from contextlib import closing
 from functools import cache
 
+from bs4 import BeautifulSoup
+
 from backend.note_contracts import NOTE_TYPES
 from backend.settings import diki_cache_directory, load_environment
 from external_apis.anki_connect import AnkiConnect
@@ -18,12 +20,20 @@ from external_apis.diki_sentence_examples import render_candidate, unbolded_engl
 from tools.audit_diki_headwords import _cached_html, _read_only_db
 from tools.audit_polish_compatibility import _field_groups, _parse_group
 
+TEST_DECK = "English::test"
+
 
 def _read_notes(api):
     profile = api.invoke("getActiveProfile")
     if not isinstance(profile, str) or not profile:
         raise RuntimeError(api.last_error or "Anki did not identify the active profile")
-    notes, seen = [], set()
+    test_cards = api.invoke("findCards", query="deck:" + json.dumps(TEST_DECK))
+    if not isinstance(test_cards, list) or any(
+        type(card_id) is not int or card_id <= 0 for card_id in test_cards
+    ):
+        raise RuntimeError(api.last_error or "Could not identify cards in the test deck")
+    test_card_ids = set(test_cards)
+    notes, seen, skipped_test_notes = [], set(), 0
     for model in NOTE_TYPES:
         ids = api.invoke("findNotes", query="note:" + json.dumps(model))
         if (
@@ -46,6 +56,14 @@ def _read_notes(api):
             for record in records:
                 if record.get("modelName") != model:
                     raise RuntimeError("A note changed type during the report; rerun it")
+                cards = record.get("cards")
+                if not isinstance(cards, list) or any(
+                    type(card_id) is not int or card_id <= 0 for card_id in cards
+                ):
+                    raise RuntimeError("Incomplete Anki card inventory; report stopped")
+                if cards and test_card_ids.issuperset(cards):
+                    skipped_test_notes += 1
+                    continue
                 fields = record.get("fields", {})
                 notes.append(
                     {
@@ -53,12 +71,12 @@ def _read_notes(api):
                         "model": model,
                         "word": fields.get("en_word", {}).get("value"),
                         "translation": fields.get("pl_translation", {}).get("value", ""),
-                        "sentences": fields.get("sentences", {}).get("value", ""),
+                        "sentences": fields.get("sentences", {}).get("value"),
                     }
                 )
     if api.invoke("getActiveProfile") != profile:
         raise RuntimeError("Active Anki profile changed during the report")
-    return profile, notes
+    return profile, notes, skipped_test_notes
 
 
 def _select_translations(value, meanings):
@@ -103,8 +121,37 @@ def _resolve_selected_rows(selected, meanings):
     )
 
 
+def _sentence_content(value):
+    """Read text and structure without the renderer's decorative markup."""
+    fragment = BeautifulSoup(value.strip(), "html.parser")
+    for tag in fragment.find_all(["div", "br", "b", "strong", "span", "i", "em"]):
+        style = tag.get("style")
+        if isinstance(style, str) and all(
+            declaration.partition(":")[0].strip().lower() in {"color", "font-size"}
+            for declaration in style.split(";")
+            if declaration.strip()
+        ):
+            del tag.attrs["style"]
+        if tag.name == "strong":
+            tag.name = "b"
+        elif tag.name in {"span", "i", "em"} and not tag.attrs:
+            tag.unwrap()
+    return fragment.decode()
+
+
+def compare_sentence_field(stored, regenerated=None):
+    """Check populated fields against the current renderer's text and structure."""
+    if isinstance(stored, str) and not stored.strip():
+        return "skipped_empty"
+    if not isinstance(stored, str) or not isinstance(regenerated, str):
+        return "unverifiable"
+    if stored == regenerated or _sentence_content(stored) == _sentence_content(regenerated):
+        return "match"
+    return "mismatch"
+
+
 def audit_sentence_coverage(api, cache_root):
-    profile, notes = _read_notes(api)
+    profile, notes, skipped_test_notes = _read_notes(api)
     model_fields = {}
     for model in NOTE_TYPES:
         schema = api.model_schema(model)
@@ -123,6 +170,7 @@ def audit_sentence_coverage(api, cache_root):
 
         for note in notes:
             word = note["word"]
+            stored = note["sentences"]
             detail = {
                 "noteId": note["noteId"],
                 "model": note["model"],
@@ -134,9 +182,9 @@ def audit_sentence_coverage(api, cache_root):
                 "selectedRows": 0,
                 "sentenceRows": 0,
                 "unboldedSentenceRows": 0,
-                "existingSentenceFieldPopulated": bool(note["sentences"].strip())
-                if isinstance(note["sentences"], str)
-                else False,
+                "existingSentenceFieldPopulated": isinstance(stored, str) and bool(stored.strip()),
+                "sentenceFieldCompatibility": compare_sentence_field(stored),
+                "storedSentenceHtml": stored,
                 "candidateHtml": "",
             }
             if not isinstance(word, str):
@@ -179,6 +227,16 @@ def audit_sentence_coverage(api, cache_root):
                                 detail["candidateHtml"] = render_candidate(
                                     word, rows, matching_headwords
                                 )
+                                if (
+                                    detail["existingSentenceFieldPopulated"]
+                                    and "sentences" in model_fields[note["model"]]
+                                ):
+                                    detail["sentenceFieldCompatibility"] = compare_sentence_field(
+                                        stored, detail["candidateHtml"]
+                                    )
+                                    detail["sentenceHtmlExactMatch"] = (
+                                        stored == detail["candidateHtml"]
+                                    )
                                 detail["sentenceRows"] = detail["candidateHtml"].count(
                                     '<div><b style="color:#a9c9ad;">'
                                 )
@@ -198,6 +256,7 @@ def audit_sentence_coverage(api, cache_root):
         raise RuntimeError("Active Anki profile changed during the report")
     ready = categories["ready"]
     candidates = ready + categories["headword_not_in_all_examples"]
+    sentence_compatibility = Counter(detail["sentenceFieldCompatibility"] for detail in details)
     by_model = {}
     for model in NOTE_TYPES:
         model_details = [detail for detail in details if detail["model"] == model]
@@ -212,12 +271,20 @@ def audit_sentence_coverage(api, cache_root):
             if model_details
             else 0.0,
             "fullyFormattedCandidates": model_categories["ready"],
+            "sentenceFieldCompatibility": dict(
+                sorted(
+                    Counter(
+                        detail["sentenceFieldCompatibility"] for detail in model_details
+                    ).items()
+                )
+            ),
             "categories": dict(sorted(model_categories.items())),
         }
     return {
         "profile": profile,
         "readOnly": True,
         "notesChecked": len(notes),
+        "notesSkippedTestDeck": skipped_test_notes,
         "modelFields": model_fields,
         "modelsMissingSentencesField": [
             model for model, fields in model_fields.items() if "sentences" not in fields
@@ -231,6 +298,7 @@ def audit_sentence_coverage(api, cache_root):
         "notesWithExistingSentenceField": sum(
             detail["existingSentenceFieldPopulated"] for detail in details
         ),
+        "sentenceFieldCompatibility": dict(sorted(sentence_compatibility.items())),
         "byModel": by_model,
         "categories": dict(sorted(categories.items())),
         "details": details,
@@ -239,12 +307,12 @@ def audit_sentence_coverage(api, cache_root):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Read-only estimate of existing-note example-sentence coverage"
+        description="Read-only audit of Diki example coverage and stored sentence compatibility"
     )
     parser.add_argument(
         "--details",
         action="store_true",
-        help="include per-note status and candidate HTML in the JSON output",
+        help="include per-note status, stored sentence HTML, and candidate HTML",
     )
     args = parser.parse_args(argv)
     load_environment()

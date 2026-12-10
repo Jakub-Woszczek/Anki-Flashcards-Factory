@@ -49,6 +49,13 @@ The latest full run checked 2,290 notes and reported:
 The owner left the 12 empty fields unchanged and added their English words to the
 vocabulary queue for future manual recreation.
 
+The sentence/example audit is documented separately in
+[Example sentences in Anki notes](example-sentences.md). It regenerates the
+sentence field with the current renderer and checks populated Anki fields for an
+equivalent match in text, row structure, and bold emphasis. Empty fields count
+toward coverage only. Test-deck-only notes are excluded, and unavailable or
+ambiguous inputs for a populated field are classified as unverifiable.
+
 ## Completed one-time Polish reconciliation
 
 On 2026-12-08, the 133-note no-match bucket was reviewed using retained HTML and
@@ -68,7 +75,8 @@ with SHA-256 manifests.
 ## Remaining limits
 
 These Polish results describe the current parser and this one-time reconciliation;
-they do not establish a versioned `pl_translation` field contract or prove that
-other note fields match Diki. Sentence/example, audio, image, and verb-form
-compatibility remain separate dimensions. See the [Diki contract](../contracts/diki.md)
-and [development audit guidance](../development.md#explicit-integration-checks-and-collection-audits).
+they do not establish a versioned `pl_translation` field contract. Sentence/example
+compatibility has a separate rendered-content check. Audio, image, and
+verb-form compatibility remain unaudited dimensions. See the
+[Diki contract](../contracts/diki.md) and
+[development audit guidance](../development.md#explicit-integration-checks-and-collection-audits).
