@@ -16,9 +16,9 @@ from external_apis.diki_audio import (
 from external_apis.diki_images import (
     IMAGE_PREFIX,
     image_key,
+    validate_diki_image,
     validate_image_plan,
     validate_image_source,
-    validate_jpeg,
 )
 from external_apis.diki_page import inspect_page
 from external_apis.diki_resources import normalize_word
@@ -65,7 +65,7 @@ def validate_artifact(artifact, content, word):
     if artifact["kind"] == "html":
         validate_html(content)
     elif artifact["kind"] == "image":
-        validate_jpeg(content)
+        validate_diki_image(content)
     elif not (
         content.startswith(b"ID3")
         or (len(content) >= 2 and content[0] == 0xFF and content[1] & 0xE0 == 0xE0)

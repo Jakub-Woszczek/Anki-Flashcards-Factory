@@ -17,7 +17,12 @@ from bs4 import BeautifulSoup
 from urllib3.exceptions import HTTPError as UrllibError
 
 from external_apis.diki_audio import DISCOVERY_VERSION, validate_audio_plan
-from external_apis.diki_images import IMAGE_PREFIX, image_key, validate_image_plan, validate_jpeg
+from external_apis.diki_images import (
+    IMAGE_PREFIX,
+    image_key,
+    validate_diki_image,
+    validate_image_plan,
+)
 from external_apis.diki_page import PageKind, inspect_page
 from external_apis.diki_resources import (
     TIMEOUT,
@@ -641,7 +646,7 @@ class DownloadService:
                             if self.resources._cached(job["word"], "image") is None:
                                 content = self.resources.fetch_image(plan["url"])
                                 try:
-                                    validate_jpeg(content)
+                                    validate_diki_image(content)
                                 except ValueError as error:
                                     raise ResourceError(str(error)) from error
                                 self.resources._save(

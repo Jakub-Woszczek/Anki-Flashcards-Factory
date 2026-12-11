@@ -254,9 +254,19 @@ No cached HTML is uploaded, no URLs are guessed, and external-provider searches
 are still explicit. Image requests use the shared daily/runtime/storage budgets,
 pacing, cooldowns, and failure ceiling. A 404 produces a small missing-picture
 receipt, not a retry loop; changed HTML/version can reconsider the negative result.
+Although Diki advertises `.jpg` URLs, its image bodies may be PNG. The worker and
+Mac accept actual JPEG/PNG content types independent of URL suffix, while rejecting
+other formats, undecodable content, and images above 24 megapixels with distinct
+failure messages. The existing image cache normalizes accepted images for use.
+To explicitly requeue failed image goals after a worker update, use
+`.ankiFac/bin/python -m tools.diki_remote images --retry-failed WORD...`; this
+re-discovers only direct Diki pictures in retained HTML for the supplied words.
+For example, `images --retry-failed go trunk cosy "rolling pin" brush
+"whipped cream" route` retries the seven currently reported failed pictures. It
+does not alter vocabulary queues or retry unrelated failed jobs.
 
 Mac import checks the original retained HTML before picture download, validates
-checksums/JPEG bodies, normalizes into the existing `image_cache` (800-pixel bound),
+checksums and JPEG/PNG bodies, normalizes into the existing `image_cache` (800-pixel bound),
 commits files/index durably, and reads back the asset/receipt before ACK. Pictures
 then appear in the ordinary offline picker without a Diki request or automatic
 selection. Failed image jobs are independent of HTML/main audio. Journals retain

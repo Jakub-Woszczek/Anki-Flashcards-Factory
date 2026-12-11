@@ -1,9 +1,12 @@
 """Remote picture preparation with real API/transfer code and no live integrations."""
 
 import copy
+import io
 import json
 from pathlib import Path
 from unittest.mock import Mock, patch
+
+from PIL import Image
 
 from backend.remote_preparation import RemotePreparation
 from deploy.northflank.config import Config
@@ -178,6 +181,48 @@ class TestRemoteImages(RemoteFixture):
         self.assertEqual(self.service.status()["jobs"], {"failed": 2, "ready": 1})
         self.assertEqual(self.service.status()["readyHtml"]["total"], 1)
         self.assertEqual(self.service.status()["readyImageOnly"], 0)
+        with self.service.resources.db() as db:
+            errors = {
+                row["error"]
+                for row in db.execute("SELECT error FROM remote_jobs WHERE state='failed'")
+            }
+        self.assertIn("Diki image is not a recognized JPEG or PNG", errors)
+
+    def test_diki_png_under_jpg_url_downloads_and_imports(self):
+        png = picture(mode="RGBA")
+        self.get.side_effect = lambda url, **kwargs: response(png)
+        self.ready_images()
+        self.client.pull(self.local)
+        candidates = self.images.diki_candidates("trunk", [plan["url"] for plan in self.plans])
+        self.assertEqual([candidate["state"] for candidate in candidates], ["ready", "ready"])
+        self.assertEqual([(item["width"], item["height"]) for item in candidates], [(800, 400)] * 2)
+        for candidate in candidates:
+            self.assertTrue(self.images.asset_bytes(candidate["assetId"]))
+
+    def test_explicit_image_retry_bypasses_accepted_goal_receipt(self):
+        self.service.config.max_attempts = 1
+        self.get.side_effect = lambda url, **kwargs: response(b"invalid image")
+        self.client.submit_images(["trunk"], self.local)
+        self.service.run_cycle()
+        self.assertEqual(self.service.status()["jobs"], {"failed": 2})
+        self.assertEqual(self.client.submit_images(["trunk"], self.local)["queued"], 0)
+        png = picture(mode="RGBA")
+        self.get.side_effect = lambda url, **kwargs: response(png)
+        retried = self.client.submit_images(["trunk"], self.local, retry_failed=True)
+        self.assertEqual(retried["queued"], 2)
+        self.service.run_cycle()
+        self.assertEqual(self.service.status()["jobs"], {"ready": 2})
+
+    def test_diki_image_validation_reports_distinct_format_and_size_errors(self):
+        from external_apis.diki_images import validate_diki_image
+
+        unsupported = io.BytesIO()
+        Image.new("RGB", (2, 2)).save(unsupported, format="GIF")
+        with self.assertRaisesRegex(ValueError, "Unsupported Diki image format: GIF"):
+            validate_diki_image(unsupported.getvalue())
+        oversized = picture((5001, 5000))
+        with self.assertRaisesRegex(ValueError, "exceeds 24 megapixels: 5001 × 5000"):
+            validate_diki_image(oversized)
 
     def test_images_share_request_budget_and_rate_limit_does_not_mean_missing(self):
         self.service.config.requests_per_day = 1

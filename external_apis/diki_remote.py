@@ -364,7 +364,9 @@ class RemoteDownloads:
             list(records.values()), resources, remember=remember, capability="verbFormsVersion"
         )
 
-    def submit_images(self, words, resources, *, remember=True, priority="buffer"):
+    def submit_images(
+        self, words, resources, *, remember=True, priority="buffer", retry_failed=False
+    ):
         if priority not in {"buffer", "source_backlog"}:
             raise ValueError("Pictures require buffer or backlog priority")
         records = {}
@@ -382,10 +384,14 @@ class RemoteDownloads:
                     {"word": key, "need_audio": False, "priority": priority, "image_plan": plan},
                 )
         return self._submit_media(
-            list(records.values()), resources, remember=remember, capability="imagePlansVersion"
+            list(records.values()),
+            resources,
+            remember=remember,
+            capability="imagePlansVersion",
+            retry_failed=retry_failed,
         )
 
-    def _submit_media(self, records, resources, *, remember, capability):
+    def _submit_media(self, records, resources, *, remember, capability, retry_failed=False):
         if not records:
             return {"queued": 0, "alreadyKnown": 0}
         with resources.db() as db:
@@ -403,11 +409,15 @@ class RemoteDownloads:
                 if remember
                 else set()
             )
-        fresh = [
-            record
-            for record in records
-            if hashlib.sha256(canonical(record)).hexdigest() not in accepted
-        ]
+        fresh = (
+            records
+            if retry_failed
+            else [
+                record
+                for record in records
+                if hashlib.sha256(canonical(record)).hexdigest() not in accepted
+            ]
+        )
         if not fresh:
             return {"queued": 0, "alreadyKnown": 0}
         status = self.status()
@@ -425,7 +435,11 @@ class RemoteDownloads:
             batches[-1].append(record)
         for batch in batches:
             self._check_stop()
-            result = self._json("POST", "/v1/jobs", json={"items": batch})
+            result = self._json(
+                "POST",
+                "/v1/jobs",
+                json={"items": batch, "retry_failed": retry_failed},
+            )
             if not isinstance(result, dict) or any(
                 type(result.get(k)) is not int for k in ("queued", "alreadyKnown")
             ):

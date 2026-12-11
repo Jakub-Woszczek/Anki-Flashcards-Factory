@@ -1,6 +1,6 @@
 # Feature map and specification coverage
 
-Last updated: 2026-12-08.
+Last updated: 2026-12-11.
 
 This is a living capability inventory. "Present" means observed in code or live
 Anki where noted, not that every path meets its intended contract or was freshly
@@ -51,6 +51,7 @@ Contracts and ADRs retain ownership of detailed rules and decisions.
 
 | Completed | Change | Documentation |
 | --- | --- | --- |
+| 2026-12-11 | Accepted Diki PNG image bodies despite `.jpg` URLs, split image validation errors, and added explicit retry for failed image jobs | [Remote Diki downloader](features/remote-downloads.md#full-source-preparation--2026-12-01) |
 | 2026-12-10 | Added remote picture downloads for existing Anki notes without a stored picture | [Existing-note picture backfill](features/remote-downloads.md#existing-note-picture-backfill--2026-12-10) |
 | 2026-12-10 | Migrated 25 eligible vocabulary notes and moved their 50 existing cards to `English::9#-verb-forms`, preserving scheduling and review history | [Existing-note verb form migration](features/verb-forms.md#existing-note-migration--2026-12-10) |
 | 2026-12-08 | Re-reviewed the 133-note no-match bucket with meaning-equivalent matching and batches of up to 10; 124 fields updated, 9 already matched, and all 133 now audit as complete | [Diki compatibility](features/diki-compatibility.md#semantic-re-review-of-the-no-match-bucket--2026-12-08) |

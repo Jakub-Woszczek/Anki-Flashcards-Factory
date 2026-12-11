@@ -55,6 +55,15 @@ def main(argv=None):
         action="store_true",
         help="Explicitly restore delivered HTML missing locally",
     )
+    images = commands.add_parser(
+        "images", help="Submit direct Diki images discovered in cached HTML"
+    )
+    images.add_argument("words", nargs="+")
+    images.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="Explicitly requeue failed image jobs for these words",
+    )
     args = parser.parse_args(argv)
     client = None
     try:
@@ -85,6 +94,12 @@ def main(argv=None):
             with DikiResources(args.cache_dir, offline=True) as resources:
                 if args.command == "pull":
                     result = client.pull(resources, max_batches=args.max_batches)
+                elif args.command == "images":
+                    result = client.submit_images(
+                        [normalize_word(word) for word in args.words],
+                        resources,
+                        retry_failed=args.retry_failed,
+                    )
                 elif args.command == "coverage":
                     client.require_scheduling()
                     inventory = load_inventory()

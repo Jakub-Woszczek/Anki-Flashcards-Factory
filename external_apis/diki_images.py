@@ -98,18 +98,21 @@ def validate_image_source(content: bytes, plan):
         raise ValueError("Image plan does not match the retained selected-entry HTML")
 
 
-def validate_jpeg(content: bytes):
+def validate_diki_image(content: bytes):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(content)) as picture:
-                if picture.format != "JPEG" or picture.width * picture.height > 24_000_000:
-                    raise ValueError("Invalid or oversized Diki JPEG")
+                if picture.format not in {"JPEG", "PNG"}:
+                    raise ValueError(
+                        f"Unsupported Diki image format: {picture.format} (expected JPEG or PNG)"
+                    )
+                if picture.width * picture.height > 24_000_000:
+                    raise ValueError(
+                        f"Diki image exceeds 24 megapixels: {picture.width} × {picture.height}"
+                    )
                 picture.load()
-    except (
-        UnidentifiedImageError,
-        OSError,
-        Image.DecompressionBombError,
-        Image.DecompressionBombWarning,
-    ):
-        raise ValueError("Invalid Diki JPEG") from None
+    except UnidentifiedImageError:
+        raise ValueError("Diki image is not a recognized JPEG or PNG") from None
+    except (OSError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise ValueError("Diki image is corrupt or cannot be decoded") from None
