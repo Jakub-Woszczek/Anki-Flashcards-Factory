@@ -15,6 +15,7 @@ export type Translation = {
 export type Draft = {
   verbFormsVersion?: number
   dikiImages?: string[]
+  dikiImageBundles?: { translations: string[]; urls: string[] }[]
   selectedImage?: ImageCandidate | null
   matchingHeadwords?: { word: string; caseSensitive: boolean }[]
   lookupQuery?: string
@@ -120,6 +121,7 @@ export type LookupResult = {
   existingModelName?: string | null
   verbFormsVersion?: number
   dikiImages?: string[]
+  dikiImageBundles?: Draft['dikiImageBundles']
   matchingHeadwords?: { word: string; caseSensitive: boolean }[]
   draft?: Draft | null
   lookupQuery?: string

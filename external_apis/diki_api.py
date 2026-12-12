@@ -28,6 +28,11 @@ class Meaning(TypedDict):
     source: NotRequired[dict[str, Any]]
 
 
+class DikiImageBundle(TypedDict):
+    translations: list[str]
+    urls: list[str]
+
+
 @dataclass
 class DikiLookup:
     word: str | None
@@ -40,6 +45,7 @@ class DikiLookup:
     matching_headwords: list[MatchingHeadword] = field(default_factory=list)
     images: list[str] = field(default_factory=list)
     headword_url: str | None = None
+    image_bundles: list[DikiImageBundle] = field(default_factory=list)
 
     @property
     def translations(self) -> list[list[str]]:
@@ -50,17 +56,32 @@ def resolve_lookup(html: str, phrase: str) -> DikiLookup:
     soup = BeautifulSoup(html, "html.parser")
     page = inspect_page(soup)
     selection = select_entries(soup, phrase, allow_unique=True)
+    meaning_groups = _entry_meaning_groups(selection.entries)
+    image_bundles: list[DikiImageBundle] = []
+    for entry, meanings in zip(selection.entries, meaning_groups, strict=True):
+        if urls := entry_images([entry]):
+            image_bundles.append(
+                {
+                    "translations": list(
+                        dict.fromkeys(
+                            text for meaning in meanings for text in meaning["translations"]
+                        )
+                    ),
+                    "urls": urls,
+                }
+            )
     return DikiLookup(
         selection.word,
-        _entry_meanings(selection.entries),
+        [meaning for meanings in meaning_groups for meaning in meanings],
         list(page.spelling_suggestions) if page.kind == "suggestions" else [],
         selection.case_sensitive,
         page,
         list(page.entry_choices) if selection.word is None and page.kind == "entries" else [],
         list(page.related_entries) if page.kind == "related" else [],
         selection.matching_headwords,
-        entry_images(selection.entries),
+        list(dict.fromkeys(url for bundle in image_bundles for url in bundle["urls"])),
         headword_url(selection.entries, selection.word),
+        image_bundles,
     )
 
 
@@ -281,10 +302,16 @@ def parse_meanings(html: str, phrase: str) -> list[Meaning]:
 
 
 def _entry_meanings(entities: list[Tag]) -> list[Meaning]:
-    all_meanings = []
+    return [meaning for meanings in _entry_meaning_groups(entities) for meaning in meanings]
+
+
+def _entry_meaning_groups(entities: list[Tag]) -> list[list[Meaning]]:
+    groups = []
     sources = meaning_sources(entities)
 
     for entity in entities:
+        meanings: list[Meaning] = []
+        groups.append(meanings)
         meanings_list = entity.find_all(
             "ol", class_="foreignToNativeMeanings"
         )  # Szukam wszystkich znaczeń
@@ -323,12 +350,12 @@ def _entry_meanings(entities: list[Tag]) -> list[Meaning]:
                         english = " ".join(example.get_text(" ", strip=True).split())
                         if english:
                             examples.append({"english": english, "polish": polish})
-                    all_meanings.append(
-                        {
-                            "translations": current_row_meanings,
-                            "examples": examples,
-                            **({"source": sources[id(li)]} if id(li) in sources else {}),
-                        }
-                    )
+                    meaning: Meaning = {
+                        "translations": current_row_meanings,
+                        "examples": examples,
+                    }
+                    if id(li) in sources:
+                        meaning["source"] = sources[id(li)]
+                    meanings.append(meaning)
 
-    return all_meanings
+    return groups

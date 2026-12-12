@@ -103,14 +103,17 @@ Optional image-type creation during main word processing was separately scoped
 and implemented after the 2026-11-28 image-source research. See
 [new-note image authoring](features/image-authoring.md).
 
-The remaining future capability is adding images to or migrating existing notes.
+The [one-time migration](features/image-authoring.md#existing-note-migration--2026-12-12)
+added images to existing notes with one or more meaning-matched cached pictures.
+The [trial layout](decisions/0013-trial-picture-layout.md) will be revisited after
+the owner has used it.
 
 Current building blocks exist: the image note type/template and the `IMAGE`
 candidate tag. The owner started evaluating candidates only partway through the
 collection's history. An untagged note has not necessarily been evaluated.
 
-Status: existing-note image enrichment/migration is **deferred for its own feature
-discussion**. Do not infer an automatic-conversion design from the candidate tag.
+Status: interactive existing-note image selection and replacement remain open.
+Do not infer an automatic-conversion design from the candidate tag.
 
 See [default note workflow and image candidates](contracts/anki.md#default-note-workflow-and-image-candidates).
 

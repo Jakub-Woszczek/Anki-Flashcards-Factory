@@ -811,7 +811,7 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         })
         if (nextSession.draft.existingNoteId) await loadExistingNote(false)
         if (!nextSession.draft.resolvedWord || !nextSession.draft.groups?.length) await lookupCurrent(nextSession.draft.lookupQuery ?? nextSession.draft.sourceWord ?? nextSession.draft.word)
-        else if (!nextSession.draft.matchingHeadwords || nextSession.draft.dikiImages == null || !nextSession.draft.verbFormsVersion) await lookupCurrent(undefined, undefined, true)
+        else if (!nextSession.draft.matchingHeadwords || nextSession.draft.dikiImageBundles == null || !nextSession.draft.verbFormsVersion) await lookupCurrent(undefined, undefined, true)
       } else {
         await lookupCurrent()
       }
@@ -889,9 +889,11 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
         existingNoteId: result.existingNoteId,
         existingModelName: result.existingModelName,
         dikiImages: result.dikiImages,
+        dikiImageBundles: result.dikiImageBundles,
         verbFormsVersion: result.verbFormsVersion,
       }
       setDraft(nextDraft)
+      if (!isReview) setSession((current) => current ? { ...current, draft: nextDraft } : current)
       setExisting(null)
       if (result.existingNoteId) {
         const note = await loadExistingNote(false, result.existingNoteId)
@@ -1424,6 +1426,8 @@ function Workspace({ sessionId, review, onExit }: { sessionId?: string; review?:
                 key={`${draft.entryId}:${draft.resolvedWord}:${JSON.stringify(draft.dikiImages)}`}
                 sessionId={sessionId} entryId={draft.entryId} word={draft.resolvedWord}
                 selected={draft.selectedImage} disabled={busy}
+                translationKey={JSON.stringify(session?.draft?.groups?.flat()
+                  .filter((item) => item.selected && !item.isBreak).map((item) => item.value) ?? [])}
                 beforeSearch={flushImageDraft} onSelect={selectImage}
               /> : null}
 

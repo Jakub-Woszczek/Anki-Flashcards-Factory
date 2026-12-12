@@ -464,6 +464,24 @@ class ImageResources:
             f' / <a href="{source}">{provider}</a></div>'
         )
 
+    def media_gallery_html(self, images: list[tuple[dict, str, str | None]]) -> str:
+        """Render validated selections in reading order, centering an unpaired final image."""
+        if not images:
+            return ""
+        cells = []
+        for index, (selection, word, filename) in enumerate(images, start=1):
+            span = "grid-column:1 / -1;" if index == len(images) and index % 2 else ""
+            cells.append(
+                f'<div style="{span}min-width:0;text-align:center;">'
+                f"{self.media_html(selection, word, filename)}</div>"
+            )
+        return (
+            '<div class="af-image-gallery" style="display:grid;'
+            'grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:center;">'
+            + "".join(cells)
+            + "</div>"
+        )
+
     def record_use(self, identifier: str, save_id: str):
         if self.candidate(identifier)["metadata"]["provider"] != "unsplash":
             return

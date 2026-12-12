@@ -10,12 +10,13 @@ const providers: Provider[] = ['unsplash', 'pixabay']
 const emptyRows = (): Rows => ({ unsplash: {}, pixabay: {} })
 const message = (error: unknown) => error instanceof Error ? error.message : 'Image request failed'
 
-export function ImagePicker({ sessionId, entryId, word, selected, disabled, beforeSearch, onSelect }: {
+export function ImagePicker({ sessionId, entryId, word, selected, disabled, translationKey, beforeSearch, onSelect }: {
   sessionId: string
   entryId: string
   word: string
   selected?: ImageCandidate | null
   disabled: boolean
+  translationKey: string
   beforeSearch: () => Promise<void>
   onSelect: (id: string | null) => Promise<void>
 }) {
@@ -24,6 +25,7 @@ export function ImagePicker({ sessionId, entryId, word, selected, disabled, befo
   const [dikiLoading, setDikiLoading] = useState(true)
   const [dikiError, setDikiError] = useState('')
   const [retry, setRetry] = useState(0)
+  const lastRetry = useRef(0)
   const [direct, setDirect] = useState<Rows>(emptyRows)
   const [assisted, setAssisted] = useState<Rows>(emptyRows)
   const [assistedQuery, setAssistedQuery] = useState('')
@@ -36,6 +38,8 @@ export function ImagePicker({ sessionId, entryId, word, selected, disabled, befo
   const base = `/backend/sessions/${sessionId}/current/images`
   const busy = disabled || selection !== undefined
   const searching = providers.some((provider) => direct[provider].loading || assisted[provider].loading)
+  const selectedDikiDoesNotMatch = selected?.provider === 'diki' && !dikiLoading && !dikiError &&
+    !diki.some((candidate) => candidate.id === selected.id)
 
   useEffect(() => {
     mounted.current = true
@@ -46,9 +50,11 @@ export function ImagePicker({ sessionId, entryId, word, selected, disabled, befo
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const controller = new AbortController()
-    async function load(first: boolean) {
+    const retryRequested = retry !== lastRetry.current
+    lastRetry.current = retry
+    async function load(retryFailed: boolean) {
       try {
-        const response = await api.post<{ candidates: ImageCandidate[] }>(base, { entryId, retry: first && retry > 0 }, { signal: controller.signal })
+        const response = await api.post<{ candidates: ImageCandidate[] }>(base, { entryId, retry: retryFailed }, { signal: controller.signal })
         if (stopped) return
         setDiki(response.candidates)
         setDikiError('')
@@ -60,9 +66,10 @@ export function ImagePicker({ sessionId, entryId, word, selected, disabled, befo
       }
     }
     setDikiLoading(true)
-    void load(true)
+    setDiki([])
+    void load(retryRequested)
     return () => { stopped = true; controller.abort(); if (timer) clearTimeout(timer) }
-  }, [base, entryId, retry])
+  }, [base, entryId, retry, translationKey])
 
   useEffect(() => {
     if (!open) return
@@ -144,11 +151,11 @@ export function ImagePicker({ sessionId, entryId, word, selected, disabled, befo
   return <section className="panel image-authoring-panel">
     <div className="panel__heading"><div><p className="eyebrow">OPTIONAL IMAGE</p><h2>Picture for this word</h2></div><button className="button button--secondary" type="button" disabled={busy} onClick={show}>Add image / Search images</button></div>
     <p className="muted">Choose one image or continue without one. Saved images fit within 800 × 800 pixels.</p>
-    {selected ? <div className="image-selected"><img src={selected.previewUrl ?? ''} alt="Selected image" /><div><strong>Image selected · {selected.width} × {selected.height}</strong><p>This new note will use Basic [reverse+audio+image].</p><button className="text-button" type="button" disabled={busy} onClick={() => void choose(null)}>Remove image</button></div></div> : null}
+    {selected ? <div className="image-selected"><img src={selected.previewUrl ?? ''} alt="Selected image" /><div><strong>Image selected · {selected.width} × {selected.height}</strong>{selectedDikiDoesNotMatch ? <p role="status" className="inline-error">This picture doesn’t match the selected Polish translations. Remove or replace it before saving.</p> : null}<button className="text-button" type="button" disabled={busy} onClick={() => void choose(null)}>Remove image</button></div></div> : null}
     <h3>Diki vocabulary pictures</h3>
     {dikiLoading ? <p role="status" className="muted">Preparing Diki pictures…</p> : null}
     {dikiError ? <p role="status" className="inline-error">{dikiError}</p> : null}
-    {!dikiLoading && !dikiError && diki.length === 0 ? <p className="muted">No direct Diki picture for this entry.</p> : tiles(diki, true)}
+    {!dikiLoading && !dikiError && diki.length === 0 ? <p className="muted">No direct Diki picture for the selected Polish translations.</p> : tiles(diki, true)}
     {dikiError || diki.some((item) => item.state === 'error') ? <button type="button" className="tiny-button" disabled={busy || dikiLoading} onClick={() => setRetry((value) => value + 1)}>Retry Diki pictures</button> : null}
     {error && !open ? <p className="inline-error" role="status">{error}</p> : null}
     {open ? <div className="image-picker-backdrop"><section className="image-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="image-picker-title" tabIndex={-1} ref={dialog}>

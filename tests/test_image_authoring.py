@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 
+from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -159,6 +160,77 @@ class ImageAuthoringTests(unittest.TestCase):
         )
         self.assertEqual(resolve_lookup(content, "unknown").images, [])
         self.assertEqual(result.translations, [["pień (rosnącego drzewa)"], ["kufer", "skrzynia"]])
+        self.assertEqual(
+            result.image_bundles,
+            [
+                {
+                    "translations": ["pień (rosnącego drzewa)", "kufer", "skrzynia"],
+                    "urls": result.images,
+                }
+            ],
+        )
+        two_trunk_bundles = resolve_lookup(
+            content.replace('class="hw">boot<', 'class="hw">trunk<'), "trunk"
+        )
+        self.assertEqual(
+            two_trunk_bundles.image_bundles,
+            [
+                *result.image_bundles,
+                {
+                    "translations": ["bagażnik"],
+                    "urls": ["https://www.diki.pl/images-common/words/car_trunk.jpg"],
+                },
+            ],
+        )
+
+    def test_diki_picker_and_save_require_a_match_to_current_polish_translations(self):
+        service, session, _ = self.service()
+        session_id, entry_id = session["id"], session["current"]["id"]
+        first_url = "https://www.diki.pl/images-common/words/first.jpg"
+        second_url = "https://www.diki.pl/images-common/words/second.jpg"
+        first = service.images.register_diki("streamline", first_url)
+        second = service.images.register_diki("streamline", second_url)
+        service.images.ensure(first, "streamline")
+        service.images.ensure(second, "streamline")
+        draft = service.sessions.get_session(session_id)["draft"]
+        draft["dikiImages"] = [first_url, second_url]
+        draft["dikiImageBundles"] = [
+            {"translations": ["usprawniać"], "urls": [first_url]},
+            {"translations": ["usprawniać", "upraszczać"], "urls": []},
+            {"translations": ["opływowy"], "urls": [second_url]},
+        ]
+        service.sessions.replace_current_draft(session_id, draft, entry_id)
+        self.assertEqual(
+            [
+                candidate["id"]
+                for candidate in service.current_images(session_id, entry_id)["candidates"]
+            ],
+            [first],
+        )
+        with self.assertRaisesRegex(ServiceError, "does not match"):
+            service.select_image(session_id, entry_id, second)
+        service.select_image(session_id, entry_id, first)
+
+        updated = service.sessions.get_session(session_id)["draft"]
+        updated["groups"] = [[{"value": "opływowy", "selected": True}]]
+        updated["dikiImageBundles"] = [{"translations": ["opływowy"], "urls": [first_url]}]
+        service.update_current_draft(session_id, updated, entry_id=entry_id)
+        self.assertEqual(
+            [
+                candidate["id"]
+                for candidate in service.current_images(session_id, entry_id)["candidates"]
+            ],
+            [second],
+        )
+        with self.assertRaisesRegex(ServiceError, "does not match"):
+            service.commit_current(session_id, "create", [], None, entry_id=entry_id)
+        self.assertEqual(service.anki.stored, [])
+        self.assertEqual(service.anki.calls, 0)
+
+        service.select_image(session_id, entry_id, second)
+        result = service.commit_current(session_id, "create", [], None, entry_id=entry_id)
+        self.assertTrue(result["verified"])
+        self.assertIn('src="returned-image.jpg"', service.anki.call[2]["image"])
 
     def test_image_url_rejects_other_hosts_details_thumbnails_and_traversal(self):
         for url in (
@@ -242,6 +314,28 @@ class ImageAuthoringTests(unittest.TestCase):
         self.assertEqual(service.anki.stored, [])
         self.assertEqual(service.anki.calls, 0)
 
+    def test_gallery_keeps_image_order_and_centers_the_last_image_in_an_odd_row(self):
+        resources, _ = self.resources()
+        identifier = self.candidate(resources)
+        candidate = resources.ensure(identifier, "streamline")
+        selection = {"id": identifier, "assetId": candidate["assetId"]}
+        for count in range(1, 5):
+            with self.subTest(count=count):
+                filenames = [f"image-{index}.jpg" for index in range(count)]
+                gallery = resources.media_gallery_html(
+                    [(selection, "streamline", filename) for filename in filenames]
+                )
+                parsed = BeautifulSoup(gallery, "html.parser")
+                cells = parsed.select(".af-image-gallery > div")
+                self.assertEqual(
+                    [image["src"] for image in parsed.select(".af-image-gallery > div > img")],
+                    filenames,
+                )
+                self.assertEqual(
+                    ["grid-column:1 / -1;" in cell["style"] for cell in cells],
+                    [False] * (count - 1) + [bool(count % 2)],
+                )
+
     def test_selected_image_is_stored_once_using_returned_filename_and_verified(self):
         service, session, _ = self.service()
         identifier = self.candidate(service.images)
@@ -252,6 +346,7 @@ class ImageAuthoringTests(unittest.TestCase):
         self.assertTrue(result["verified"])
         self.assertEqual(service.anki.call[1], IMAGE_MODEL)
         self.assertIn('src="returned-image.jpg"', service.anki.call[2]["image"])
+        self.assertIn('class="af-image-gallery"', service.anki.call[2]["image"])
         self.assertEqual(len(service.anki.stored), 1)
         self.assertEqual(result["session"]["current"]["word"], "take")
         self.assertEqual(

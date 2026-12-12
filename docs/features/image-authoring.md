@@ -14,21 +14,23 @@ closing retains the current choice, including no choice. The existing
 
 A selected image changes only this new note's effective type to the existing
 `Basic [reverse+audio+image]`, with fields `en_word`, `pl_translation`, `audio_en`,
-and `image`. Its existing image + Polish → English + audio template is used.
+and `image`. The model now has two review directions (see the migration below).
 Since 2026-11-29, its destination follows the effective note type's source/global
 [routing rule](anki-target-routing.md); an explicit one-card deck override wins.
 Removing the image restores the ordinary effective type and its route. Existing-note
-image selection/enrichment remains deferred. When refreshing an existing image-model
+image selection/enrichment in the app remains deferred. When refreshing an existing image-model
 note, its current `image` field is shown in the full current/proposed field comparison
 and retained unless a separately supported update changes that field.
 The `IMAGE` candidate tag is not a requirement or an automatic migration signal.
 
 ### Diki pictures first
 
-On word load the UI automatically asks the backend to prepare directly advertised
-vocabulary pictures from the selected English entry. Their preparation runs in
-an independent two-worker queue and shows per-candidate loading/error status;
-translation processing and saving without an image remain available.
+After a Polish selection is saved to the draft, the UI asks the backend to
+prepare directly advertised pictures from the Diki entry bundles that contain
+at least one of those translations. Pictures stay in Diki's order; a translation
+shared by multiple bundles qualifies each of them. Preparation runs in an
+independent two-worker queue and shows per-candidate loading/error status.
+Translation processing and saving without an image remain available.
 
 `external_apis/diki_images.py` reads only direct
 `:scope > a.dictpict > img.pict` elements in entries already resolved by
@@ -43,6 +45,10 @@ timeouts, size limits, pacing, and anti-bot cooldowns through `fetch_image`.
 Valid JPEG bytes are not scanned as if they were challenge-page text. Candidate
 failures are independent of a successful dictionary lookup. Explicit **Retry Diki
 pictures** retries failed candidates; ordinary polling does not loop on failures.
+When the choice of translations changes, the picker refreshes the eligible
+pictures. Preview and saving recheck a selected Diki image against the current
+draft; replace or remove a picture that no longer matches. An older resumed draft
+rebuilds the image bundles from its Diki lookup before showing the picker.
 
 Picture-detail pages, additional thumbnail sources, and Polish meaning-ID labels
 are pending exploration in [the owner's todo list](../todo.md), not part of this
@@ -102,7 +108,7 @@ bytes. Missing/corrupt assets fail integrity checks; explicit preparation can
 repair their cached bytes. Source links are constrained to the known provider
 sites, downloads use allowlisted HTTPS hosts, and redirects are refused.
 
-All selection/discovery state is server-owned. The client sends a candidate ID,
+All image selection/discovery state is server-owned. The client sends a candidate ID,
 not an arbitrary URL, path, image HTML, or file. Every action validates the
 current source-entry ID and resolved headword before and after slow work.
 Assisted-query IDs also bind the selected meanings. Stale autosaves cannot forge,
@@ -111,9 +117,10 @@ Image actions are available for new notes only.
 
 Selecting/preparing a picture stores it locally, not in Anki. At **Create and
 continue**, the normal save journal imports one image via `storeMediaFile`, uses
-Anki's actual returned filename, and writes one `<img>` into the `image` field.
-Diki images use only that image tag, with no visible credit footer; their source
-information remains in cache metadata and the picker. External-provider images
+Anki's actual returned filename, and writes one centered image into the `image`
+field using the [trial gallery layout](../decisions/0013-trial-picture-layout.md).
+Diki images have no visible credit footer; their source information remains in
+cache metadata and the picker. External-provider images
 also include escaped creator/source credits. The existing single pronunciation-audio path is
 retained. The note read-back now also retrieves the selected image and verifies
 its exact SHA-256 digest, with a bounded base64 decode.
@@ -204,3 +211,52 @@ Final verification: `python -m tools.check` passed Ruff lint/format (83 Python
 files), Pyright with zero errors/warnings, **349 guarded offline tests** (343
 passed, 6 skipped), and the frontend TypeScript/Vite build. The isolated browser
 smoke check also passed against the built frontend.
+
+## Existing-note migration — 2026-12-12
+
+The first batch added pictures to 190 existing notes that lacked a picture
+and had exactly one verified cached Diki image in the entry bundles matching their
+saved Polish translations. This pass required each translation to identify a unique
+bundle; the follow-up below removed that restriction.
+Pictures from other senses of the same headword did not qualify.
+
+- Converted 181 `Basic [reverse+audio]` notes to `Basic [reverse+audio+image]`
+  and moved both cards per note (362 cards) to `English::6#-wiht-picture`.
+  The owner had added a second picture-model template in Anki. Native conversion
+  mapped English → Polish to `Card 2` and Polish → English to `Karta 1`.
+- Added images to 9 `Basic [reverse+audio+verb_forms]` notes. Their 18 cards
+  already belonged to `English::9#-verb-forms`.
+
+The migration reused the app's cache media and HTML builders and verified all
+190 images through AnkiConnect. Rehearsal and live read-back confirmed both review
+directions rendered, the 380 card IDs and scheduling stayed intact, and all 2,711
+review entries for those cards were preserved. Other fields, tags and unrelated
+notes/cards were unchanged. Backup and receipt:
+`~/Library/Application Support/Anki migration backups/picture-backfill-20261212T061507Z/`.
+
+### Multiple matching images
+
+A second batch added all 58 matching cached Diki pictures to 25 notes: 19 with
+two pictures, four with three, and two with four. The pictures follow Diki's order
+in the [trial gallery layout](../decisions/0013-trial-picture-layout.md): pairs sit
+side by side, with any unpaired last picture centered.
+
+Native conversion moved 48 existing cards from 24 ordinary notes to
+`English::6#-wiht-picture`. The two cards of the one verb-form note stayed in
+`English::9#-verb-forms`. Rehearsal and live verification confirmed the images
+rendered in both directions and preserved all 50 card IDs, scheduling, and 386
+review entries. The first batch and the three notes flagged for repeated
+translations were untouched in this batch.
+Backup and receipt:
+`~/Library/Application Support/Anki migration backups/picture-gallery-backfill-20261212T062731Z/`.
+
+### Translations repeated across Diki entries
+
+The owner clarified that an entry bundle qualifies if it contains any saved
+Polish translation, even when the translation also appears in another bundle.
+Rechecking `hoist`, `erase`, and `catwalk` with this rule found one cached image
+per note. All three notes were converted and their six original cards moved to
+`English::6#-wiht-picture`. Rehearsal and live verification confirmed the images
+rendered in both directions and preserved card IDs, scheduling, and 40 review
+entries. Backup and receipt:
+`~/Library/Application Support/Anki migration backups/picture-meaning-backfill-20261212T063620Z/`.

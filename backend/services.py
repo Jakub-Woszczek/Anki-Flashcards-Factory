@@ -371,6 +371,7 @@ class FactoryService(ImageWorkflow):
             "existingNoteId": existing_note_id,
             "existingModelName": self._existing_verb_model(existing_note_id, result.meanings),
             "dikiImages": getattr(result, "images", []),
+            "dikiImageBundles": getattr(result, "image_bundles", []),
         }
         if existing_note_id:
             draft["selectedImage"] = None
@@ -390,6 +391,7 @@ class FactoryService(ImageWorkflow):
             "existingModelName": draft["existingModelName"],
             "draft": draft if preserve_draft else None,
             "dikiImages": draft["dikiImages"],
+            "dikiImageBundles": draft["dikiImageBundles"],
         }
 
     @staticmethod
@@ -417,7 +419,7 @@ class FactoryService(ImageWorkflow):
         }
         previous = session.get("draft") or {}
         # Selection/discovery is server-owned; stale autosaves cannot replace or forge it.
-        for key in ("selectedImage", "dikiImages"):
+        for key in ("selectedImage", "dikiImages", "dikiImageBundles"):
             draft[key] = previous.get(key)
         if previous.get("resolvedWord"):
             for key in (
@@ -539,8 +541,11 @@ class FactoryService(ImageWorkflow):
             )
         if audio_field:
             fields[audio_field] = f"[sound:{self._audio_filename(word)}]" if include_audio else ""
-        if draft.get("selectedImage"):
-            fields["image"] = self.image_resources().media_html(draft["selectedImage"], word)
+        if selection := draft.get("selectedImage"):
+            self._check_diki_image(
+                selection["id"], word, self._eligible_diki_urls(draft, selected_groups)
+            )
+            fields["image"] = self.image_resources().media_gallery_html([(selection, word, None)])
         from external_apis.image_resources import IMAGE_MODEL
 
         if target["modelName"] in {NORMAL_MODEL, VERB_MODEL, IMAGE_MODEL}:
@@ -974,7 +979,7 @@ class FactoryService(ImageWorkflow):
                 )
             if self.completions.profile(self.anki) != expected_profile:
                 raise VerificationError("Anki profile changed during image storage")
-            fields["image"] = resources.media_html(image_selection, word, stored)
+            fields["image"] = resources.media_gallery_html([(image_selection, word, stored)])
             image_media = {
                 "filename": stored,
                 "digest": hashlib.sha256(content).hexdigest(),

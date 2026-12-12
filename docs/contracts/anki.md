@@ -137,7 +137,7 @@ relationship or a strict content guarantee from the name.
 | Note type | Fields, in stored order | Current template behavior | Collection note count |
 | --- | --- | --- | ---: |
 | `Basic [reverse+audio]` | `en_word`, `audio_en`, `pl_translation`, `sentences` | Two templates: English/audio with conditional sentence hint → Polish; Polish → English/audio with conditional sentence hint | 1,886 |
-| `Basic [reverse+audio+image]` | `en_word`, `pl_translation`, `audio_en`, `image`, `sentences` | One template: image + Polish → English + audio with conditional sentence hint | 376 |
+| `Basic [reverse+audio+image]` | `en_word`, `pl_translation`, `audio_en`, `image`, `sentences` | As of 2026-12-12, two templates: image + Polish → English + audio, and English + audio → image + Polish, with conditional sentence hints | 376 (historical snapshot) |
 | `Basic dikiMiss [+image]` | `en_word`, `pl_translation`, `image` | One template: English → translation field; image not referenced | 36 |
 
 Template behavior comes from the live model definitions, not the model names.
@@ -188,16 +188,19 @@ The user may choose one image or none. Selection is draft-only; ordinary creatio
 saves the complete note. A chosen image uses the existing
 `Basic [reverse+audio+image]` type for that new note only. The generated image fits
 within 800 × 800 pixels with preserved aspect ratio and no upscaling; one local
-Anki media reference is written to its image field. Diki images use a plain
-`<img>` tag, retaining provenance in cache metadata/picker rather than a card
-footer; external-provider images also include creator/source credits. Since
+Anki media reference is written to its image field using the centered
+[trial layout](../decisions/0013-trial-picture-layout.md). Diki images retain
+provenance in cache metadata/picker rather than a card footer; external-provider
+images also include creator/source credits. Since
 2026-11-29, selecting/removing a picture also resolves the corresponding model's
 source/global destination, retaining an explicit one-card deck override. Media
 bytes are verified during note read-back.
 See [image authoring](../features/image-authoring.md) for workflow and recovery.
 
-Existing-note image enrichment and migration remain separately deferred. The
-candidate tag still does not authorize conversion or imply all words were evaluated.
+The [one-time existing-note image migration](../features/image-authoring.md#existing-note-migration--2026-12-12)
+covered notes with one or more meaning-matched cached images. Interactive image enrichment
+for existing notes remains deferred. The candidate tag does not authorize
+conversion or imply all words were evaluated.
 
 ## Existing-note refresh and follow-up tags
 

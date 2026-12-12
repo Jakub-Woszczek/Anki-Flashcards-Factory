@@ -344,6 +344,12 @@ JPEGs; the Mac validates and imports the results into `image_cache` before ACK.
 Anki fields, cards, and queues are not changed. Choosing and attaching a picture
 for an existing note's meaning is a separate workflow.
 
+When reporting picture backfill progress, an eligible image link with a confirmed
+404 and a missing-picture receipt matching the retained HTML counts as an
+**invalid image**. Report it separately and exclude it from the count of images
+still needing download. Evaluate each link independently: another valid link in
+the same HTML still counts, and transient failures remain outstanding.
+
 Restart the updated Mac app with Anki running to refresh the inventory and submit
 the backfill. A worker already reporting `imagePlansVersion: 1` and
 `sourceBacklogVersion: 1` needs no redeployment for this change. As with other
